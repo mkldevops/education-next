@@ -4,9 +4,20 @@ export type AttendancePeriodQuery = {
   to?: string
   classId?: string
   all?: boolean
+  studentIds?: readonly string[]
 }
 
-export function attendancePeriodHref({ range, from, to, classId, all }: AttendancePeriodQuery) {
+/** Nombre d'élèves suivis ensemble : au-delà, la grille de la classe entière reste plus lisible. */
+export const ATTENDANCE_STUDENT_FILTER_MAX = 8
+
+export function attendancePeriodHref({
+  range,
+  from,
+  to,
+  classId,
+  all,
+  studentIds = [],
+}: AttendancePeriodQuery) {
   const params = new URLSearchParams({ range })
   if (range === 'custom' && from && to) {
     params.set('from', from)
@@ -14,6 +25,7 @@ export function attendancePeriodHref({ range, from, to, classId, all }: Attendan
   }
   if (classId) params.set('classId', classId)
   if (all) params.set('all', '1')
+  for (const studentId of studentIds) params.append('student', studentId)
   return `/dashboard/attendance?${params.toString()}`
 }
 

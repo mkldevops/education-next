@@ -16,6 +16,7 @@ export function AttendanceRangeMenu({
   to,
   classId,
   all,
+  studentIds,
   items,
   labels,
 }: {
@@ -24,10 +25,13 @@ export function AttendanceRangeMenu({
   to: string
   classId?: string
   all?: boolean
+  studentIds?: readonly string[]
   items: RangeItem[]
   labels: {
     trigger: string
     dates: string
+    day: string
+    dayDate: string
     custom: string
     from: string
     to: string
@@ -36,14 +40,17 @@ export function AttendanceRangeMenu({
 }) {
   const router = useRouter()
   const { open, close, toggle, containerRef, triggerRef, menuRef } = useMenu()
-  const [customOpen, setCustomOpen] = useState(current === 'custom')
+  const singleDay = current === 'custom' && from === to
+  const [dayOpen, setDayOpen] = useState(singleDay)
+  const [day, setDay] = useState(to)
+  const [customOpen, setCustomOpen] = useState(current === 'custom' && !singleDay)
   const [customFrom, setCustomFrom] = useState(from)
   const [customTo, setCustomTo] = useState(to)
   const customValid = DATE_PATTERN.test(customFrom) && DATE_PATTERN.test(customTo)
 
   const go = (range: string, bounds?: { from: string; to: string }) => {
     close(false)
-    router.push(attendancePeriodHref({ range, ...bounds, classId, all }))
+    router.push(attendancePeriodHref({ range, ...bounds, classId, all, studentIds }))
   }
 
   return (
@@ -88,13 +95,49 @@ export function AttendanceRangeMenu({
         <button
           type="button"
           role="menuitem"
+          aria-expanded={dayOpen}
+          onClick={() => setDayOpen((value) => !value)}
+          className="flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm font-medium text-graphite hover:bg-alabaster-800 focus:bg-alabaster-800 focus:outline-none"
+        >
+          <Check aria-hidden="true" className={`size-4 shrink-0 ${singleDay ? '' : 'invisible'}`} />
+          {labels.day}
+        </button>
+        {dayOpen && (
+          <form
+            className="grid gap-2 px-2 pt-1 pb-2"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (DATE_PATTERN.test(day)) go('custom', { from: day, to: day })
+            }}
+          >
+            <label className="grid gap-1 text-xs text-graphite-600">
+              {labels.dayDate}
+              <input
+                type="date"
+                value={day}
+                onChange={(event) => setDay(event.target.value)}
+                className="h-9 rounded border border-alabaster-600 bg-white px-2 text-sm text-graphite"
+              />
+            </label>
+            <button
+              type="submit"
+              disabled={!DATE_PATTERN.test(day)}
+              className="h-9 rounded bg-graphite text-sm font-semibold text-white disabled:opacity-50"
+            >
+              {labels.apply}
+            </button>
+          </form>
+        )}
+        <button
+          type="button"
+          role="menuitem"
           aria-expanded={customOpen}
           onClick={() => setCustomOpen((value) => !value)}
           className="flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm font-medium text-graphite hover:bg-alabaster-800 focus:bg-alabaster-800 focus:outline-none"
         >
           <Check
             aria-hidden="true"
-            className={`size-4 shrink-0 ${current === 'custom' ? '' : 'invisible'}`}
+            className={`size-4 shrink-0 ${current === 'custom' && !singleDay ? '' : 'invisible'}`}
           />
           {labels.custom}
         </button>

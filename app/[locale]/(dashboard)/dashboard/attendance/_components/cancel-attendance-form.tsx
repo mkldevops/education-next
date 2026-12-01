@@ -1,8 +1,10 @@
 'use client'
 
 import { Button, ConfirmDialog } from '@peaklab/ui'
+import { Ban, RotateCcw } from 'lucide-react'
 import { useState, useTransition } from 'react'
 import { useRouter } from '@/i18n/routing'
+import { cn } from '@/lib/utils'
 import {
   cancelAttendanceOccurrenceAction,
   setAttendanceCancellationAction,
@@ -36,6 +38,8 @@ type CommonProps = {
   errors: ErrorLabels
   /** Étape de confirmation avant une annulation : absente pour un rétablissement. */
   confirmation?: CancellationConfirmation
+  /** `menuitem` : rendu en ligne de menu (icône, pleine largeur) au lieu d'un bouton. */
+  appearance?: 'button' | 'menuitem'
 }
 
 function CancellationButton({
@@ -44,6 +48,7 @@ function CancellationButton({
   pendingLabel,
   errors,
   confirmation,
+  appearance = 'button',
 }: CommonProps & {
   run: () => Promise<unknown>
 }) {
@@ -63,20 +68,45 @@ function CancellationButton({
       setError(errors.unexpected)
     }
   }
-  const button = (
-    <Button
-      size="sm"
-      variant="outline"
-      className="min-h-11"
-      disabled={pending}
-      onClick={confirmation ? undefined : () => startTransition(execute)}
-      aria-busy={pending}
-    >
-      {pending ? pendingLabel : label}
-    </Button>
-  )
+  const onClick = confirmation ? undefined : () => startTransition(execute)
+  const content = pending ? pendingLabel : label
+  const Icon = confirmation ? Ban : RotateCcw
+  const button =
+    appearance === 'menuitem' ? (
+      <button
+        type="button"
+        role="menuitem"
+        disabled={pending}
+        onClick={onClick}
+        aria-busy={pending}
+        className={cn(
+          'flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm disabled:opacity-60',
+          confirmation
+            ? 'text-danger hover:bg-danger-subtle'
+            : 'text-graphite hover:bg-alabaster-800'
+        )}
+      >
+        <Icon aria-hidden="true" className="size-4 shrink-0" />
+        {content}
+      </button>
+    ) : (
+      <Button
+        size="sm"
+        variant="outline"
+        className="min-h-11"
+        disabled={pending}
+        onClick={onClick}
+        aria-busy={pending}
+      >
+        {content}
+      </Button>
+    )
   return (
-    <span className="inline-flex flex-col items-start gap-1">
+    <span
+      className={
+        appearance === 'menuitem' ? 'flex flex-col gap-1' : 'inline-flex flex-col items-start gap-1'
+      }
+    >
       {confirmation ? (
         <ConfirmDialog
           trigger={button}
@@ -90,7 +120,10 @@ function CancellationButton({
         button
       )}
       {error && (
-        <span role="alert" className="text-sm text-red-700">
+        <span
+          role="alert"
+          className={cn('text-sm text-red-700', appearance === 'menuitem' && 'px-2')}
+        >
           {error}
         </span>
       )}
@@ -105,6 +138,7 @@ export function CancelAttendanceForm({
   pendingLabel,
   errors,
   confirmation,
+  appearance,
 }: CommonProps & {
   sessionId: string
   cancelled: boolean
@@ -116,6 +150,7 @@ export function CancelAttendanceForm({
       pendingLabel={pendingLabel}
       errors={errors}
       confirmation={confirmation}
+      appearance={appearance}
     />
   )
 }
@@ -128,6 +163,7 @@ export function CancelOccurrenceForm({
   pendingLabel,
   errors,
   confirmation,
+  appearance,
 }: CommonProps & {
   classPeriodId: string
   classScheduleSlotId: string
@@ -142,6 +178,7 @@ export function CancelOccurrenceForm({
       pendingLabel={pendingLabel}
       errors={errors}
       confirmation={confirmation}
+      appearance={appearance}
     />
   )
 }
