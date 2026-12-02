@@ -10,6 +10,7 @@ import { db } from '@/lib/db'
 import { getSchoolContext, hasSchoolRole, isActiveSchoolAdmin } from '@/lib/school-context'
 import { getAttendanceFrequency } from '@/use-cases/config/get-attendance-frequency'
 import { requireSchoolSession, requireTeacher } from '../../_lib/auth-helper'
+import { ATTENDANCE_STUDENT_FILTER_MAX } from './_components/attendance-period-href'
 import { AttendancePeriodView } from './_components/attendance-period-view'
 
 type SearchParams = {
@@ -19,12 +20,23 @@ type SearchParams = {
   from?: string
   to?: string
   all?: string
+  student?: string | string[]
 }
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 
+const UUID_PATTERN = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
+
 function uuidOrUndefined(value: string | undefined) {
-  return value && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value) ? value : undefined
+  return value && UUID_PATTERN.test(value) ? value : undefined
+}
+
+function uuidList(value: string | string[] | undefined) {
+  const values = Array.isArray(value) ? value : value ? [value] : []
+  return [...new Set(values.filter((item) => UUID_PATTERN.test(item)))].slice(
+    0,
+    ATTENDANCE_STUDENT_FILTER_MAX
+  )
 }
 
 /**
@@ -93,6 +105,7 @@ export default async function AttendanceTrackingPage({
       to: query.to,
       classId: uuidOrUndefined(query.classId),
       all: query.all === '1',
+      studentIds: uuidList(query.student),
     },
   })
 }

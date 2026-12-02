@@ -232,4 +232,25 @@ describe('attendance cancellation forms', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(errors.notFound)
     expect(refresh).not.toHaveBeenCalled()
   })
+
+  it('renders as a menu item and still confirms the cancellation', async () => {
+    setAttendanceCancellationActionMock.mockResolvedValue('OK')
+    render(
+      <CancelAttendanceForm
+        sessionId="00000000-0000-4000-8000-000000000001"
+        cancelled
+        label="Cancel session"
+        pendingLabel="Cancelling session"
+        errors={errors}
+        confirmation={confirmation}
+        appearance="menuitem"
+      />
+    )
+
+    expect(screen.queryByRole('button', { name: 'Cancel session' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Cancel session' }))
+    fireEvent.click(screen.getByRole('button', { name: confirmation.confirmLabel }))
+    await waitFor(() => expect(setAttendanceCancellationActionMock).toHaveBeenCalledOnce())
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
+  })
 })

@@ -1,5 +1,5 @@
 import { Breadcrumbs, Card, EmptyState } from '@peaklab/ui'
-import { CalendarDays } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
 import { getTranslations } from 'next-intl/server'
 import {
   attendanceCallPlan,
@@ -31,8 +31,13 @@ import { AttendanceColumnMenu } from './attendance-column-menu'
 import { AttendanceExportMenu } from './attendance-export-menu'
 import { AttendanceGapsSwitch } from './attendance-gaps-switch'
 import { AttendanceNewCall } from './attendance-new-call'
-import { attendancePeriodHref, attendanceSessionHref } from './attendance-period-href'
+import {
+  ATTENDANCE_STUDENT_FILTER_MAX,
+  attendancePeriodHref,
+  attendanceSessionHref,
+} from './attendance-period-href'
 import { AttendanceRangeMenu } from './attendance-range-menu'
+import { type AttendanceStudentOption, AttendanceStudentPicker } from './attendance-student-picker'
 import { CancelAttendanceForm, CancelOccurrenceForm } from './cancel-attendance-form'
 
 const ATTENDED: AttendanceEntryStatus[] = ['PRESENT', 'LATE']
@@ -95,9 +100,171 @@ function shiftDays(date: Date, days: number) {
 }
 
 /**
+ * Élèves des classes visibles avec leur classe la plus récente parmi elles : ce sont les seuls que
+ * le sélecteur propose, et ceux de l'URL qui n'y figurent pas sont ignorés.
+ */
+async function studentsInClasses(schoolId: string, classIds: string[]) {
+  if (classIds.length === 0) return []
+  const assignments = await db.classAssignment.findMany({
+    where: {
+      schoolId,
+      classPeriodId: { in: classIds },
+      enrollment: { schoolId, student: { schoolId } },
+    },
+    select: {
+      classPeriod: { select: { id: true, name: true } },
+      enrollment: {
+        select: {
+          studentId: true,
+          student: { select: { person: { select: { name: true, lastname: true } } } },
+        },
+      },
+    },
+    orderBy: { startAt: 'desc' },
+  })
+  const seen = new Set<string>()
+  const students: AttendanceStudentOption[] = []
+  for (const { classPeriod, enrollment } of assignments) {
+    if (seen.has(enrollment.studentId)) continue
+    seen.add(enrollment.studentId)
+    const { name, lastname } = enrollment.student.person
+    students.push({
+      studentId: enrollment.studentId,
+      name: `${lastname} ${name}`,
+      classId: classPeriod.id,
+      className: classPeriod.name,
+    })
+  }
+  return students.sort((a, b) => a.name.localeCompare(b.name))
+}
+
+type ClassGrid = Awaited<ReturnType<typeof loadClassGrid>>
+
+/**
+ * Grille d'une classe sur la plage. Avec `onlyStudentIds`, seules les lignes de ces élèves restent ;
+ * les colonnes, elles, sont celles de toute la classe.
+ */
+async function loadClassGrid({
+  schoolId,
+  classPeriodId,
+  range,
+  planned,
+  showGaps,
+  onlyStudentIds,
+}: {
+  schoolId: string
+  classPeriodId: string
+  range: { from: Date; to: Date }
+  planned: PlannedCall[]
+  showGaps: boolean
+  onlyStudentIds?: ReadonlySet<string>
+}) {
+  const sessions = await db.attendanceSession.findMany({
+    where: {
+      schoolId,
+      classPeriodId,
+      occurredOn: { gte: range.from, lte: range.to },
+    },
+    select: {
+      id: true,
+      occurredOn: true,
+      occurrenceKey: true,
+      classScheduleSlotId: true,
+      status: true,
+      classScheduleSlot: { select: { startTime: true } },
+      entries: { select: { studentId: true, studentName: true, status: true } },
+    },
+  })
+  const recordedIds = [
+    ...new Set(
+      sessions
+        .filter((session) => session.status !== 'CANCELLED')
+        .flatMap((session) => session.entries.map((entry) => entry.studentId))
+    ),
+  ]
+  const studentIds = onlyStudentIds
+    ? recordedIds.filter((id) => onlyStudentIds.has(id))
+    : recordedIds
+  // Élèves inscrits dans la classe sur la plage : un élève parti reste dans les séances passées
+  // mais ne compte plus parmi les élèves sans présence. Une archive antérieure à `archiveStudent`
+  // a laissé l'affectation ouverte ; seul `leftAt` la date.
+  const [enrolledAssignments, lastPresences] =
+    studentIds.length > 0
+      ? await Promise.all([
+          db.classAssignment.findMany({
+            where: {
+              schoolId,
+              classPeriodId,
+              startAt: { lt: attendanceRosterWindow(range.to).startsBefore },
+              OR: [
+                { endAt: null },
+                { endAt: { gte: attendanceRosterWindow(range.from).endsFrom } },
+              ],
+              enrollment: {
+                schoolId,
+                studentId: { in: studentIds },
+                status: { in: ['ACTIVE', 'COMPLETED'] },
+                student: { OR: [{ isActive: true }, { leftAt: { gte: range.from } }] },
+              },
+            },
+            select: { enrollment: { select: { studentId: true } } },
+          }),
+          db.attendanceEntry.findMany({
+            where: {
+              schoolId,
+              studentId: { in: studentIds },
+              status: { in: ATTENDED },
+              attendanceSession: {
+                schoolId,
+                classPeriodId,
+                status: { not: 'CANCELLED' },
+                occurredOn: { lte: range.to },
+              },
+            },
+            select: { studentId: true, attendanceSession: { select: { occurredOn: true } } },
+            orderBy: { attendanceSession: { occurredOn: 'desc' } },
+            distinct: ['studentId'],
+          }),
+        ])
+      : [[], []]
+  const classPlanned = planned.filter((call) => call.classPeriodId === classPeriodId)
+  const grid = buildAttendanceGrid(
+    sessions.map((session) => ({
+      id: session.id,
+      occurredOn: session.occurredOn,
+      occurrenceKey: session.occurrenceKey,
+      classScheduleSlotId: session.classScheduleSlotId,
+      startTime: session.classScheduleSlot?.startTime ?? null,
+      status: session.status,
+      entries: session.entries,
+    })),
+    new Map(lastPresences.map((item) => [item.studentId, item.attendanceSession.occurredOn])),
+    classPlanned
+  )
+  const visibleIndexes = grid.columns.flatMap((column, index) =>
+    showGaps || (column.sessionId !== null && column.state !== 'CANCELLED') ? [index] : []
+  )
+  return {
+    classPlanned,
+    sessionCount: grid.columns.filter((column) => column.sessionId !== null).length,
+    gapCount: grid.columns.filter(
+      (column) => column.sessionId === null || column.state === 'CANCELLED'
+    ).length,
+    columns: visibleIndexes.map((index) => grid.columns[index]),
+    rows: grid.rows
+      .filter((row) => !onlyStudentIds || onlyStudentIds.has(row.studentId))
+      .map((row) => ({ ...row, cells: visibleIndexes.map((index) => row.cells[index]) })),
+    enrolledStudentIds: new Set(
+      enrolledAssignments.map((assignment) => assignment.enrollment.studentId)
+    ),
+  }
+}
+
+/**
  * Suivi des appels d'une classe sur une période : une colonne par appel tenu ou attendu, les appels
  * oubliés et ceux du jour en couleur pour être faits depuis la grille. Les pastilles de classe
- * font passer devant les classes qui attendent un appel.
+ * font passer devant les classes qui attendent un appel. Des élèves choisis dans le sélecteur
+ * restreignent la grille à leurs lignes, une grille par classe.
  */
 export async function AttendancePeriodView({
   locale,
@@ -114,7 +281,14 @@ export async function AttendancePeriodView({
   admin: boolean
   frequency: AttendanceFrequency
   period: { id: string; name: string } | null
-  query: { range?: string; from?: string; to?: string; classId?: string; all?: boolean }
+  query: {
+    range?: string
+    from?: string
+    to?: string
+    classId?: string
+    all?: boolean
+    studentIds?: readonly string[]
+  }
 }) {
   const [t, tAttendance, tBreadcrumbs] = await Promise.all([
     getTranslations('dashboard.pages.attendance.period'),
@@ -148,6 +322,13 @@ export async function AttendancePeriodView({
       })
     : []
   const classIds = classes.map((item) => item.id)
+  const studentOptions = await studentsInClasses(schoolId, classIds)
+  const optionById = new Map(studentOptions.map((option) => [option.studentId, option]))
+  const selectedStudents = (query.studentIds ?? []).flatMap((id) => {
+    const option = optionById.get(id)
+    return option ? [option] : []
+  })
+  const filtering = selectedStudents.length > 0
   const windowStart = new Date(Math.min(range.from.getTime(), today.getTime()))
   const windowEnd = new Date(Math.max(range.to.getTime(), today.getTime()))
   const [slots, plannedSessions, closures, firstSessions] =
@@ -206,13 +387,17 @@ export async function AttendancePeriodView({
     .sort(compareClassCallState)
   const selectedClass = chips.find((item) => item.id === query.classId) ?? chips[0]
   const classId = selectedClass?.id
+  const singleDay = isoDay(range.from) === isoDay(range.to)
   const currentQuery = {
     range: range.preset,
     from: isoDay(range.from),
     to: isoDay(range.to),
     classId,
     all: showGaps,
+    studentIds: selectedStudents.map((student) => student.studentId),
   }
+  const dayHref = (date: Date) =>
+    attendancePeriodHref({ ...currentQuery, range: 'custom', from: isoDay(date), to: isoDay(date) })
   const totals = chips.reduce(
     (sum, item) => ({
       expected: sum.expected + (item.summary?.todayExpected ?? 0),
@@ -222,99 +407,30 @@ export async function AttendancePeriodView({
     { expected: 0, done: 0, late: 0 }
   )
 
-  const sessions = selectedClass
-    ? await db.attendanceSession.findMany({
-        where: {
-          schoolId,
-          classPeriodId: selectedClass.id,
-          occurredOn: { gte: range.from, lte: range.to },
-        },
-        select: {
-          id: true,
-          occurredOn: true,
-          occurrenceKey: true,
-          classScheduleSlotId: true,
-          status: true,
-          classScheduleSlot: { select: { startTime: true } },
-          entries: { select: { studentId: true, studentName: true, status: true } },
-        },
+  const blockClasses = filtering
+    ? chips.flatMap((chip) => {
+        const students = selectedStudents.filter((student) => student.classId === chip.id)
+        return students.length > 0 ? [{ classPeriod: chip, students }] : []
       })
-    : []
-  const studentIds = [
-    ...new Set(
-      sessions
-        .filter((session) => session.status !== 'CANCELLED')
-        .flatMap((session) => session.entries.map((entry) => entry.studentId))
-    ),
-  ]
-  // Élèves inscrits dans la classe sur la plage : un élève parti reste dans les séances passées
-  // mais ne compte plus parmi les élèves sans présence. Une archive antérieure à `archiveStudent`
-  // a laissé l'affectation ouverte ; seul `leftAt` la date.
-  const enrolledAssignments =
-    selectedClass && studentIds.length > 0
-      ? await db.classAssignment.findMany({
-          where: {
-            schoolId,
-            classPeriodId: selectedClass.id,
-            startAt: { lt: attendanceRosterWindow(range.to).startsBefore },
-            OR: [{ endAt: null }, { endAt: { gte: attendanceRosterWindow(range.from).endsFrom } }],
-            enrollment: {
-              schoolId,
-              studentId: { in: studentIds },
-              status: { in: ['ACTIVE', 'COMPLETED'] },
-              student: { OR: [{ isActive: true }, { leftAt: { gte: range.from } }] },
-            },
-          },
-          select: { enrollment: { select: { studentId: true } } },
-        })
+    : selectedClass
+      ? [{ classPeriod: selectedClass, students: [] as AttendanceStudentOption[] }]
       : []
-  const enrolledStudentIds = new Set(
-    enrolledAssignments.map((assignment) => assignment.enrollment.studentId)
+  const blocks = await Promise.all(
+    blockClasses.map(async (block) => ({
+      ...block,
+      grid: await loadClassGrid({
+        schoolId,
+        classPeriodId: block.classPeriod.id,
+        range,
+        planned,
+        showGaps,
+        onlyStudentIds: filtering
+          ? new Set(block.students.map((student) => student.studentId))
+          : undefined,
+      }),
+    }))
   )
-  const lastPresences =
-    selectedClass && studentIds.length > 0
-      ? await db.attendanceEntry.findMany({
-          where: {
-            schoolId,
-            studentId: { in: studentIds },
-            status: { in: ATTENDED },
-            attendanceSession: {
-              schoolId,
-              classPeriodId: selectedClass.id,
-              status: { not: 'CANCELLED' },
-              occurredOn: { lte: range.to },
-            },
-          },
-          select: { studentId: true, attendanceSession: { select: { occurredOn: true } } },
-          orderBy: { attendanceSession: { occurredOn: 'desc' } },
-          distinct: ['studentId'],
-        })
-      : []
-  const classPlanned = planned.filter((call) => call.classPeriodId === classId)
-  const grid = buildAttendanceGrid(
-    sessions.map((session) => ({
-      id: session.id,
-      occurredOn: session.occurredOn,
-      occurrenceKey: session.occurrenceKey,
-      classScheduleSlotId: session.classScheduleSlotId,
-      startTime: session.classScheduleSlot?.startTime ?? null,
-      status: session.status,
-      entries: session.entries,
-    })),
-    new Map(lastPresences.map((item) => [item.studentId, item.attendanceSession.occurredOn])),
-    classPlanned
-  )
-  const visibleIndexes = grid.columns.flatMap((column, index) =>
-    showGaps || (column.sessionId !== null && column.state !== 'CANCELLED') ? [index] : []
-  )
-  const columns = visibleIndexes.map((index) => grid.columns[index])
-  const rows = grid.rows.map((row) => ({
-    ...row,
-    cells: visibleIndexes.map((index) => row.cells[index]),
-  }))
-  const gapCount = grid.columns.filter(
-    (column) => column.sessionId === null || column.state === 'CANCELLED'
-  ).length
+  const gapCount = blocks.reduce((sum, block) => sum + block.grid.gapCount, 0)
   const gapsToggle = gapCount > 0 && (
     <AttendanceGapsSwitch
       checked={showGaps}
@@ -323,33 +439,12 @@ export async function AttendancePeriodView({
     />
   )
 
-  const sameDayCount = new Map<number, number>()
-  for (const column of columns) {
-    const key = column.occurredOn.getTime()
-    sameDayCount.set(key, (sameDayCount.get(key) ?? 0) + 1)
-  }
-  const columnTime = (column: AttendanceGridColumn) =>
-    (sameDayCount.get(column.occurredOn.getTime()) ?? 0) > 1 ? column.startTime : null
-  const columnLabel = (column: AttendanceGridColumn) =>
-    [shortDay.format(column.occurredOn), columnTime(column)].filter(Boolean).join(' ')
-  const columnHref = (column: {
-    occurredOn: Date
-    occurrenceKey: string
-    classScheduleSlotId: string | null
-  }) =>
-    attendanceSessionHref({
-      classPeriodId: classId ?? '',
-      day: isoDay(column.occurredOn),
-      occurrenceKey: column.occurrenceKey,
-      classScheduleSlotId: column.classScheduleSlotId,
-    })
   const codes: Record<AttendanceEntryStatus, string> = {
     PRESENT: t('codePresent'),
     LATE: t('codeLate'),
     ABSENT: t('codeAbsent'),
     NOT_RECORDED: '·',
   }
-  const absentAllRange = countWithoutPresence(rows, range.from, enrolledStudentIds)
   const errorLabels = {
     validationError: tAttendance('errors.validationError'),
     notFound: tAttendance('errors.notFound'),
@@ -364,26 +459,49 @@ export async function AttendancePeriodView({
     confirmLabel: tAttendance('cancelDialog.confirm'),
     cancelLabel: tAttendance('cancelDialog.dismiss'),
   }
-  const lastPresence = (row: AttendanceGridRow) => {
-    if (!enrolledStudentIds.has(row.studentId))
-      return row.lastPresentOn ? shortDay.format(row.lastPresentOn) : t('never')
-    if (!row.lastPresentOn)
-      return (
-        <span className="rounded-full bg-danger-subtle px-2 py-0.5 text-danger">{t('never')}</span>
+
+  const gridView = (classPeriodId: string, grid: ClassGrid) => {
+    const { columns, rows, enrolledStudentIds } = grid
+    const sameDayCount = new Map<number, number>()
+    for (const column of columns) {
+      const key = column.occurredOn.getTime()
+      sameDayCount.set(key, (sameDayCount.get(key) ?? 0) + 1)
+    }
+    const columnTime = (column: AttendanceGridColumn) =>
+      (sameDayCount.get(column.occurredOn.getTime()) ?? 0) > 1 ? column.startTime : null
+    const columnLabel = (column: AttendanceGridColumn) =>
+      [shortDay.format(column.occurredOn), columnTime(column)].filter(Boolean).join(' ')
+    const columnHref = (column: {
+      occurredOn: Date
+      occurrenceKey: string
+      classScheduleSlotId: string | null
+    }) =>
+      attendanceSessionHref({
+        classPeriodId,
+        day: isoDay(column.occurredOn),
+        occurrenceKey: column.occurrenceKey,
+        classScheduleSlotId: column.classScheduleSlotId,
+      })
+    const lastPresence = (row: AttendanceGridRow) => {
+      if (!enrolledStudentIds.has(row.studentId))
+        return row.lastPresentOn ? shortDay.format(row.lastPresentOn) : t('never')
+      if (!row.lastPresentOn)
+        return (
+          <span className="rounded-full bg-danger-subtle px-2 py-0.5 text-danger">
+            {t('never')}
+          </span>
+        )
+      const label = shortDay.format(row.lastPresentOn)
+      return row.lastPresentOn < range.from ? (
+        <span className="rounded-full bg-danger-subtle px-2 py-0.5 text-danger">{label}</span>
+      ) : (
+        label
       )
-    const label = shortDay.format(row.lastPresentOn)
-    return row.lastPresentOn < range.from ? (
-      <span className="rounded-full bg-danger-subtle px-2 py-0.5 text-danger">{label}</span>
-    ) : (
-      label
-    )
-  }
-  const columnMenu = (column: AttendanceGridColumn) => {
-    if (!admin || !classId) return null
-    const label = t('columnMenu', { date: longDay.format(column.occurredOn) })
-    if (column.sessionId)
-      return (
-        <AttendanceColumnMenu label={label}>
+    }
+    const columnActions = (column: AttendanceGridColumn) => {
+      if (!admin) return null
+      if (column.sessionId)
+        return (
           <CancelAttendanceForm
             sessionId={column.sessionId}
             cancelled={column.state !== 'CANCELLED'}
@@ -393,31 +511,215 @@ export async function AttendancePeriodView({
             )}
             errors={errorLabels}
             confirmation={column.state === 'CANCELLED' ? undefined : cancelConfirmation}
+            appearance="menuitem"
           />
-        </AttendanceColumnMenu>
-      )
-    if (!column.classScheduleSlotId) return null
-    return (
-      <AttendanceColumnMenu label={label}>
+        )
+      if (!column.classScheduleSlotId) return null
+      return (
         <CancelOccurrenceForm
-          classPeriodId={classId}
+          classPeriodId={classPeriodId}
           classScheduleSlotId={column.classScheduleSlotId}
           occurredOn={column.occurredOn}
           label={tAttendance('cancel')}
           pendingLabel={tAttendance('cancellationPending')}
           errors={errorLabels}
           confirmation={cancelConfirmation}
+          appearance="menuitem"
         />
-      </AttendanceColumnMenu>
+      )
+    }
+    const columnMenu = (column: AttendanceGridColumn) => {
+      const actions = columnActions(column)
+      if (singleDay && !actions) return null
+      return (
+        <AttendanceColumnMenu label={t('columnMenu', { date: longDay.format(column.occurredOn) })}>
+          {!singleDay && (
+            <Link
+              href={dayHref(column.occurredOn)}
+              role="menuitem"
+              className="flex items-center gap-2 rounded px-2 py-2 text-sm text-graphite hover:bg-alabaster-800"
+            >
+              <CalendarDays aria-hidden="true" className="size-4 shrink-0 text-graphite-600" />
+              {t('dayOnly')}
+            </Link>
+          )}
+          {!singleDay && actions && <hr className="my-1 border-alabaster-700" />}
+          {actions}
+        </AttendanceColumnMenu>
+      )
+    }
+    const csv = () =>
+      attendanceGridCsv({
+        columns,
+        rows,
+        columnLabel,
+        dayLabel: (date) => shortDay.format(date),
+        codes,
+        headers: {
+          student: t('student'),
+          absences: t('absences'),
+          lates: t('lates'),
+          lastPresence: t('lastPresence'),
+          never: t('never'),
+        },
+      })
+    const table = (
+      <>
+        <ul className="divide-y divide-alabaster-800 rounded border border-alabaster-700 bg-white sm:hidden print:hidden">
+          {rows.map((row) => (
+            <li key={row.studentId} className="flex items-center gap-3 px-3 py-2">
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium text-graphite">{row.studentName}</p>
+                <p className="mt-1 flex gap-0.5" aria-hidden="true">
+                  {row.cells.slice(-12).map((status, index) => (
+                    <span
+                      // biome-ignore lint/suspicious/noArrayIndexKey: cells follow the fixed column order
+                      key={index}
+                      className={`size-2.5 rounded-sm ${status ? DOT_TONE[status] : 'bg-alabaster-800'}`}
+                    />
+                  ))}
+                </p>
+              </div>
+              <div className="text-right text-xs text-graphite">
+                <p className="font-semibold">
+                  {row.absences} {t('absencesShort')}
+                </p>
+                <p className="mt-1">{lastPresence(row)}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+        <Card className="hidden overflow-x-auto p-0 sm:block print:block print:overflow-visible print:border-0">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-alabaster-700 text-xs text-graphite-600">
+                <th
+                  scope="col"
+                  className="sticky left-0 z-10 bg-white px-3 py-2 text-left font-semibold"
+                >
+                  {t('student')}
+                </th>
+                {columns.map((column) => {
+                  const content = (
+                    <>
+                      <span className="block capitalize">{weekday.format(column.occurredOn)}</span>
+                      <span className="block text-graphite">
+                        {dayNumber.format(column.occurredOn)}
+                      </span>
+                      {columnTime(column) && <span className="block">{columnTime(column)}</span>}
+                    </>
+                  )
+                  return (
+                    <th
+                      key={column.key}
+                      scope="col"
+                      className="group/column px-0.5 py-2 align-top font-semibold"
+                    >
+                      {column.state === 'CANCELLED' ? (
+                        <span
+                          title={t('cancelledColumn')}
+                          className={`block rounded px-1 leading-tight ${COLUMN_TONE.CANCELLED}`}
+                        >
+                          {content}
+                        </span>
+                      ) : (
+                        <Link
+                          href={columnHref(column)}
+                          aria-label={t(
+                            column.state === 'missed'
+                              ? 'catchUpCall'
+                              : column.state === 'todo'
+                                ? 'takeCallOn'
+                                : 'openCall',
+                            { date: longDay.format(column.occurredOn) }
+                          )}
+                          className={`block rounded px-1 leading-tight ${COLUMN_TONE[column.state]}`}
+                        >
+                          {content}
+                        </Link>
+                      )}
+                      {columnMenu(column)}
+                    </th>
+                  )
+                })}
+                <th scope="col" className="px-2 py-2 font-semibold">
+                  {t('absencesShort')}
+                </th>
+                <th scope="col" className="px-3 py-2 text-left font-semibold whitespace-nowrap">
+                  {t('lastPresence')}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.studentId} className="border-b border-alabaster-800 last:border-0">
+                  <th
+                    scope="row"
+                    className="sticky left-0 z-10 bg-white px-3 py-1.5 text-left font-medium whitespace-nowrap text-graphite"
+                  >
+                    {row.studentName}
+                  </th>
+                  {row.cells.map((status, index) => {
+                    const column = columns[index]
+                    return (
+                      <td
+                        key={column.key}
+                        className={`px-1 py-1.5 text-center ${column.state === 'CANCELLED' ? 'bg-alabaster-800' : ''}`}
+                      >
+                        {status ? (
+                          <span
+                            title={t(`status.${status}`)}
+                            className={`inline-flex size-6 items-center justify-center rounded text-xs font-bold ${CELL_TONE[status]}`}
+                          >
+                            {codes[status]}
+                          </span>
+                        ) : column.state === 'missed' ? (
+                          <span title={t('missedCell')} className="font-bold text-danger">
+                            ?
+                          </span>
+                        ) : column.state === 'todo' ? (
+                          <span className="text-warning">·</span>
+                        ) : (
+                          <span className="text-graphite-600">—</span>
+                        )}
+                      </td>
+                    )
+                  })}
+                  <td className="px-2 py-1.5 text-center font-semibold text-graphite">
+                    {row.absences}
+                  </td>
+                  <td className="px-3 py-1.5 text-xs whitespace-nowrap text-graphite">
+                    {lastPresence(row)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      </>
     )
+    return { table, csv, columnHref }
   }
-  const pendingCalls = [...classPlanned].sort(
-    (a, b) => b.occurredOn.getTime() - a.occurredOn.getTime()
+
+  const legend = (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="text-xs text-graphite-600">{t('legend')}</p>
+      {gapsToggle}
+    </div>
   )
+
+  const classBlock = blocks[0]
+  const classView =
+    !filtering && classBlock ? gridView(classBlock.classPeriod.id, classBlock.grid) : null
+  const pendingCalls = classBlock
+    ? [...classBlock.grid.classPlanned].sort(
+        (a, b) => b.occurredOn.getTime() - a.occurredOn.getTime()
+      )
+    : []
   const pendingStrip = (call: PlannedCall) => (
     <Link
       key={`${isoDay(call.occurredOn)}:${call.occurrenceKey}`}
-      href={columnHref(call)}
+      href={classView?.columnHref(call) ?? '/dashboard/attendance'}
       className={`inline-flex min-h-11 items-center gap-2 rounded px-3 text-sm font-semibold ${COLUMN_TONE[call.state]}`}
     >
       {shortDay.format(call.occurredOn)}
@@ -466,6 +768,7 @@ export async function AttendancePeriodView({
               to={currentQuery.to}
               classId={classId}
               all={showGaps}
+              studentIds={currentQuery.studentIds}
               items={ATTENDANCE_RANGE_PRESETS.map((preset) => {
                 const bounds = attendanceRangePreset(preset, now)
                 return {
@@ -476,31 +779,59 @@ export async function AttendancePeriodView({
               })}
               labels={{
                 trigger: t('range'),
-                dates: `${shortDay.format(range.from)} – ${shortDay.format(range.to)}`,
+                dates: singleDay
+                  ? longDay.format(range.from)
+                  : `${shortDay.format(range.from)} – ${shortDay.format(range.to)}`,
+                day: t('presets.day'),
+                dayDate: t('dayDate'),
                 custom: t('presets.custom'),
                 from: t('from'),
                 to: t('to'),
                 apply: t('apply'),
               }}
             />
-            {rows.length > 0 && (
+            {singleDay && (
+              <div className="flex items-center gap-1">
+                <Link
+                  href={dayHref(shiftDays(range.from, -1))}
+                  aria-label={t('previousDay')}
+                  className="inline-flex size-11 items-center justify-center rounded border border-alabaster-600 bg-white text-graphite hover:bg-alabaster-800"
+                >
+                  <ChevronLeft aria-hidden="true" className="size-4" />
+                </Link>
+                <Link
+                  href={dayHref(shiftDays(range.from, 1))}
+                  aria-label={t('nextDay')}
+                  className="inline-flex size-11 items-center justify-center rounded border border-alabaster-600 bg-white text-graphite hover:bg-alabaster-800"
+                >
+                  <ChevronRight aria-hidden="true" className="size-4" />
+                </Link>
+              </div>
+            )}
+            <AttendanceStudentPicker
+              options={studentOptions}
+              selected={selectedStudents}
+              query={{
+                range: currentQuery.range,
+                from: currentQuery.from,
+                to: currentQuery.to,
+                classId,
+                all: showGaps,
+              }}
+              max={ATTENDANCE_STUDENT_FILTER_MAX}
+              labels={{
+                label: t('searchStudent'),
+                placeholder: t('searchStudentPlaceholder'),
+                noResults: t('studentPickerNoResults'),
+                remove: t('studentPickerRemove', { name: '{name}' }),
+                max: t('studentPickerMax', { count: ATTENDANCE_STUDENT_FILTER_MAX }),
+              }}
+            />
+            {classView && classBlock && classBlock.grid.rows.length > 0 && (
               <div className="ml-auto">
                 <AttendanceExportMenu
                   filename={`appel-${currentQuery.from}-${currentQuery.to}.csv`}
-                  csv={attendanceGridCsv({
-                    columns,
-                    rows,
-                    columnLabel,
-                    dayLabel: (date) => shortDay.format(date),
-                    codes,
-                    headers: {
-                      student: t('student'),
-                      absences: t('absences'),
-                      lates: t('lates'),
-                      lastPresence: t('lastPresence'),
-                      never: t('never'),
-                    },
-                  })}
+                  csv={classView.csv()}
                   labels={{
                     trigger: t('export'),
                     print: t('print'),
@@ -517,11 +848,15 @@ export async function AttendancePeriodView({
             <nav aria-label={t('classes')} className="print:hidden">
               <ul className="flex flex-wrap gap-2">
                 {chips.map((chip) => {
-                  const current = chip.id === classId
+                  const current = !filtering && chip.id === classId
                   return (
                     <li key={chip.id}>
                       <Link
-                        href={attendancePeriodHref({ ...currentQuery, classId: chip.id })}
+                        href={attendancePeriodHref({
+                          ...currentQuery,
+                          classId: chip.id,
+                          studentIds: [],
+                        })}
                         aria-current={current ? 'page' : undefined}
                         className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-semibold ${
                           current
@@ -549,230 +884,136 @@ export async function AttendancePeriodView({
             </nav>
           )}
 
-          <section
-            data-print-root
-            aria-labelledby="attendance-period-heading"
-            className="space-y-3"
-          >
-            <style>{PRINT_STYLES}</style>
-            <div className="hidden print:block">
-              <p className="text-lg font-bold text-graphite">
-                {t('printTitle', { className: selectedClass.name })}
-              </p>
-              <p className="text-sm text-graphite-600">
-                {rangeLabel(range.from, range.to)}
-                {period ? ` · ${period.name}` : ''}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-              <div>
-                <h2 id="attendance-period-heading" className="text-lg font-semibold text-graphite">
-                  {selectedClass.name}
-                </h2>
-                <p className="text-sm text-graphite-600">
-                  {t('sessions', {
-                    count: grid.columns.filter((column) => column.sessionId !== null).length,
-                  })}
-                  {rows.length > 0 && ` · ${t('withoutPresence', { count: absentAllRange })}`}
-                </p>
-              </div>
-              <AttendanceNewCall
-                classPeriodId={selectedClass.id}
-                today={isoDay(today)}
-                labels={{
-                  trigger: t('newCall'),
-                  date: t('newCallDate'),
-                  open: t('newCallOpen'),
-                  hint: t('newCallHint'),
-                }}
-              />
-            </div>
-
-            {pendingCalls.length > 0 && (
-              <div
-                className={`space-y-2 print:hidden ${showGaps && rows.length > 0 ? 'sm:hidden' : ''}`}
-              >
-                <p className="text-sm font-semibold text-graphite">
-                  {t('pendingTitle', { count: pendingCalls.length })}
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
-                  {pendingCalls.slice(0, PENDING_PREVIEW).map(pendingStrip)}
-                  {pendingCalls.length > PENDING_PREVIEW && (
-                    <Link
-                      href={attendancePeriodHref({ ...currentQuery, all: true })}
-                      className="text-sm text-graphite-600 hover:underline"
-                    >
-                      {t('pendingMore', { count: pendingCalls.length - PENDING_PREVIEW })}
-                    </Link>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {columns.length === 0 ? (
-              <EmptyState
-                icon={CalendarDays}
-                title={t('noSessions')}
-                description={t('noSessionsHint')}
-              />
-            ) : rows.length === 0 ? (
-              <p className="text-sm text-graphite-600">{t('noStudentsYet')}</p>
-            ) : (
-              <>
-                <ul className="divide-y divide-alabaster-800 rounded border border-alabaster-700 bg-white sm:hidden print:hidden">
-                  {rows.map((row) => (
-                    <li key={row.studentId} className="flex items-center gap-3 px-3 py-2">
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium text-graphite">{row.studentName}</p>
-                        <p className="mt-1 flex gap-0.5" aria-hidden="true">
-                          {row.cells.slice(-12).map((status, index) => (
-                            <span
-                              // biome-ignore lint/suspicious/noArrayIndexKey: cells follow the fixed column order
-                              key={index}
-                              className={`size-2.5 rounded-sm ${status ? DOT_TONE[status] : 'bg-alabaster-800'}`}
-                            />
-                          ))}
-                        </p>
-                      </div>
-                      <div className="text-right text-xs text-graphite">
-                        <p className="font-semibold">
-                          {row.absences} {t('absencesShort')}
-                        </p>
-                        <p className="mt-1">{lastPresence(row)}</p>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-                <Card className="hidden overflow-x-auto p-0 sm:block print:block print:overflow-visible print:border-0">
-                  <table className="w-full border-collapse text-sm">
-                    <thead>
-                      <tr className="border-b border-alabaster-700 text-xs text-graphite-600">
-                        <th
-                          scope="col"
-                          className="sticky left-0 z-10 bg-white px-3 py-2 text-left font-semibold"
-                        >
-                          {t('student')}
-                        </th>
-                        {columns.map((column) => {
-                          const content = (
-                            <>
-                              <span className="block capitalize">
-                                {weekday.format(column.occurredOn)}
-                              </span>
-                              <span className="block text-graphite">
-                                {dayNumber.format(column.occurredOn)}
-                              </span>
-                              {columnTime(column) && (
-                                <span className="block">{columnTime(column)}</span>
-                              )}
-                            </>
-                          )
-                          return (
-                            <th
-                              key={column.key}
-                              scope="col"
-                              className="group/column px-0.5 py-2 align-top font-semibold"
-                            >
-                              {column.state === 'CANCELLED' ? (
-                                <span
-                                  title={t('cancelledColumn')}
-                                  className={`block rounded px-1 leading-tight ${COLUMN_TONE.CANCELLED}`}
-                                >
-                                  {content}
-                                </span>
-                              ) : (
-                                <Link
-                                  href={columnHref(column)}
-                                  aria-label={t(
-                                    column.state === 'missed'
-                                      ? 'catchUpCall'
-                                      : column.state === 'todo'
-                                        ? 'takeCallOn'
-                                        : 'openCall',
-                                    { date: longDay.format(column.occurredOn) }
-                                  )}
-                                  className={`block rounded px-1 leading-tight ${COLUMN_TONE[column.state]}`}
-                                >
-                                  {content}
-                                </Link>
-                              )}
-                              {columnMenu(column)}
-                            </th>
-                          )
+          {filtering ? (
+            <div className="space-y-6">
+              {blocks.map(({ classPeriod, students, grid }) => {
+                const view = gridView(classPeriod.id, grid)
+                const headingId = `attendance-period-heading-${classPeriod.id}`
+                const missing = students.filter(
+                  (student) => !grid.rows.some((row) => row.studentId === student.studentId)
+                )
+                return (
+                  <section key={classPeriod.id} aria-labelledby={headingId} className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <h2 id={headingId} className="text-lg font-semibold text-graphite">
+                        {classPeriod.name}
+                      </h2>
+                      <Link
+                        href={attendancePeriodHref({
+                          ...currentQuery,
+                          classId: classPeriod.id,
+                          studentIds: [],
                         })}
-                        <th scope="col" className="px-2 py-2 font-semibold">
-                          {t('absencesShort')}
-                        </th>
-                        <th
-                          scope="col"
-                          className="px-3 py-2 text-left font-semibold whitespace-nowrap"
+                        className="text-sm text-graphite-600 hover:underline"
+                      >
+                        {t('showWholeClass')}
+                      </Link>
+                    </div>
+                    {missing.map((student) => (
+                      <p
+                        key={student.studentId}
+                        className="rounded bg-info-subtle px-3 py-2 text-sm text-info"
+                      >
+                        {t('studentNotInGrid', { name: student.name })}
+                      </p>
+                    ))}
+                    {grid.rows.length > 0 && grid.columns.length > 0 && view.table}
+                  </section>
+                )
+              })}
+              {legend}
+            </div>
+          ) : (
+            classBlock &&
+            classView && (
+              <section
+                data-print-root
+                aria-labelledby="attendance-period-heading"
+                className="space-y-3"
+              >
+                <style>{PRINT_STYLES}</style>
+                <div className="hidden print:block">
+                  <p className="text-lg font-bold text-graphite">
+                    {t('printTitle', { className: selectedClass.name })}
+                  </p>
+                  <p className="text-sm text-graphite-600">
+                    {rangeLabel(range.from, range.to)}
+                    {period ? ` · ${period.name}` : ''}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+                  <div>
+                    <h2
+                      id="attendance-period-heading"
+                      className="text-lg font-semibold text-graphite"
+                    >
+                      {selectedClass.name}
+                    </h2>
+                    <p className="text-sm text-graphite-600">
+                      {t('sessions', { count: classBlock.grid.sessionCount })}
+                      {classBlock.grid.rows.length > 0 &&
+                        ` · ${t('withoutPresence', {
+                          count: countWithoutPresence(
+                            classBlock.grid.rows,
+                            range.from,
+                            classBlock.grid.enrolledStudentIds
+                          ),
+                        })}`}
+                    </p>
+                  </div>
+                  <AttendanceNewCall
+                    classPeriodId={selectedClass.id}
+                    today={isoDay(today)}
+                    labels={{
+                      trigger: t('newCall'),
+                      date: t('newCallDate'),
+                      open: t('newCallOpen'),
+                      hint: t('newCallHint'),
+                    }}
+                  />
+                </div>
+
+                {pendingCalls.length > 0 && (
+                  <div
+                    className={`space-y-2 print:hidden ${showGaps && classBlock.grid.rows.length > 0 ? 'sm:hidden' : ''}`}
+                  >
+                    <p className="text-sm font-semibold text-graphite">
+                      {t('pendingTitle', { count: pendingCalls.length })}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {pendingCalls.slice(0, PENDING_PREVIEW).map(pendingStrip)}
+                      {pendingCalls.length > PENDING_PREVIEW && (
+                        <Link
+                          href={attendancePeriodHref({ ...currentQuery, all: true })}
+                          className="text-sm text-graphite-600 hover:underline"
                         >
-                          {t('lastPresence')}
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map((row) => (
-                        <tr
-                          key={row.studentId}
-                          className="border-b border-alabaster-800 last:border-0"
-                        >
-                          <th
-                            scope="row"
-                            className="sticky left-0 z-10 bg-white px-3 py-1.5 text-left font-medium whitespace-nowrap text-graphite"
-                          >
-                            {row.studentName}
-                          </th>
-                          {row.cells.map((status, index) => {
-                            const column = columns[index]
-                            return (
-                              <td
-                                key={column.key}
-                                className={`px-1 py-1.5 text-center ${column.state === 'CANCELLED' ? 'bg-alabaster-800' : ''}`}
-                              >
-                                {status ? (
-                                  <span
-                                    title={t(`status.${status}`)}
-                                    className={`inline-flex size-6 items-center justify-center rounded text-xs font-bold ${CELL_TONE[status]}`}
-                                  >
-                                    {codes[status]}
-                                  </span>
-                                ) : column.state === 'missed' ? (
-                                  <span title={t('missedCell')} className="font-bold text-danger">
-                                    ?
-                                  </span>
-                                ) : column.state === 'todo' ? (
-                                  <span className="text-warning">·</span>
-                                ) : (
-                                  <span className="text-graphite-600">—</span>
-                                )}
-                              </td>
-                            )
-                          })}
-                          <td className="px-2 py-1.5 text-center font-semibold text-graphite">
-                            {row.absences}
-                          </td>
-                          <td className="px-3 py-1.5 text-xs whitespace-nowrap text-graphite">
-                            {lastPresence(row)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </Card>
-              </>
-            )}
-            {(rows.length > 0 || gapsToggle) && (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                {rows.length > 0 ? (
-                  <p className="text-xs text-graphite-600">{t('legend')}</p>
-                ) : (
-                  <span />
+                          {t('pendingMore', { count: pendingCalls.length - PENDING_PREVIEW })}
+                        </Link>
+                      )}
+                    </div>
+                  </div>
                 )}
-                {gapsToggle}
-              </div>
-            )}
-          </section>
+
+                {classBlock.grid.columns.length === 0 ? (
+                  <EmptyState
+                    icon={CalendarDays}
+                    title={t('noSessions')}
+                    description={t('noSessionsHint')}
+                  />
+                ) : classBlock.grid.rows.length === 0 ? (
+                  <p className="text-sm text-graphite-600">{t('noStudentsYet')}</p>
+                ) : (
+                  classView.table
+                )}
+                {(classBlock.grid.rows.length > 0 || gapsToggle) &&
+                  (classBlock.grid.rows.length > 0 ? (
+                    legend
+                  ) : (
+                    <div className="flex justify-end">{gapsToggle}</div>
+                  ))}
+              </section>
+            )
+          )}
         </>
       )}
     </div>
