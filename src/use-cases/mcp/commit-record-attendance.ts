@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { Prisma } from '@/generated/prisma/client'
 import { findRoster, rosterEntry } from '@/use-cases/attendance/attendance-roster'
 import { recordStudentAttendance } from '@/use-cases/attendance/record-attendance-entry'
 import { syncMealAbsencesFromAttendance } from '@/use-cases/meals/sync-meal-absences-from-attendance'
@@ -26,6 +27,7 @@ const resolvedSchema = z.object({
 })
 
 type Input = z.infer<typeof commitDraftSchema>
+type EntryStatus = z.infer<typeof entryStatus>
 
 const COMMIT_BASE_TIMEOUT_MS = 5_000
 const COMMIT_TIMEOUT_PER_ENTRY_MS = 100
@@ -39,6 +41,9 @@ const defaultDeps = { syncMeals: syncMealAbsencesFromAttendance }
  * Chaque appel est verrouillé par une écriture conditionnelle sur son statut prévisualisé :
  * annulé, validé ou rouvert entre-temps, le plan est périmé (`staleDraft`). Un élève qui ne
  * figure plus dans la classe ce jour-là — archivé, déplacé — périme le plan de la même façon.
+ *
+ * Les lignes des élèves sont relues sous verrou avant toute écriture : un statut saisi depuis
+ * l'aperçu, une ligne apparue ou disparue périment le plan plutôt que d'écraser la saisie.
  * Corriger un appel validé recale ensuite les repas du jour, comme sa validation.
  */
 export async function commitRecordAttendance(scope: DraftScope, input: Input, deps = defaultDeps) {
@@ -68,17 +73,27 @@ export async function commitRecordAttendance(scope: DraftScope, input: Input, de
         if (locked.count !== 1) return 'staleDraft' as const
 
         const roster = await findRoster(tx, schoolId, call.class.id, occurredOn)
+        const current = await tx.$queryRaw<Array<{ studentId: string; status: EntryStatus }>>`
+          SELECT "studentId", "status" FROM "AttendanceEntry"
+          WHERE "attendanceSessionId" = ${call.sessionId} AND "schoolId" = ${schoolId}
+            AND "studentId" IN (${Prisma.join(call.students.map((student) => student.id))})
+          FOR UPDATE`
+        const checked: { studentId: string; studentName: string }[] = []
         for (const student of call.students) {
           const row = roster.find(
             ({ enrollment }) => enrollment.studentId === student.id && enrollment.student.isActive
           )
           if (!row) return 'staleDraft' as const
+          const entry = current.find((line) => line.studentId === student.id)
+          if ((entry?.status ?? null) !== student.from) return 'staleDraft' as const
+          checked.push({ studentId: student.id, studentName: rosterEntry(row).studentName })
+        }
+        for (const student of checked) {
           const written = await recordStudentAttendance(tx, {
             schoolId,
             actorId: userId,
             sessionId: call.sessionId,
-            studentId: student.id,
-            studentName: rosterEntry(row).studentName,
+            ...student,
             status,
             ...(status === 'LATE' && lateMinutes !== null ? { lateMinutes } : {}),
           })

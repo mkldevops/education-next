@@ -180,6 +180,20 @@ describe('commitReinstateStudent', () => {
     expect(await commitReinstateStudent(scope, input, deps)).toBe('staleDraft')
   })
 
+  it('refuses a payment recorded or cancelled since the preview', async () => {
+    undoDeparture.mockImplementation(
+      (_tx: unknown, { enrollmentIds }: { enrollmentIds: string[] }) =>
+        Promise.resolve({
+          enrollments: enrollmentIds.length > 0 ? [reopened({ paid: 300 })] : [],
+        })
+    )
+
+    expect(await commitReinstateStudent(scope, input, deps)).toBe('staleDraft')
+    expect(tx.mcpDraft.updateMany).not.toHaveBeenCalled()
+    expect(release).toHaveBeenCalledWith('school-1', input.draftId)
+    expect(syncRosters).not.toHaveBeenCalled()
+  })
+
   it('makes a student reinstated or an enrollment changed since the preview a stale plan', async () => {
     undoDeparture.mockResolvedValueOnce('notFound')
     expect(await commitReinstateStudent(scope, input, deps)).toBe('staleDraft')

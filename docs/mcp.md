@@ -422,7 +422,8 @@ shows the plan, not the warnings. Other warnings: `planArchived`. Blockers: `not
 
 `commit_reinstate_student { draftId, checksum }` runs every student of the draft in one
 transaction, under the family payment lock, and recomputes the totals: a student reinstated, an
-enrollment changed or a total that moved since the preview is `staleDraft`; `classFull` and the
+enrollment changed, a total that moved or a payment recorded or cancelled since the preview is
+`staleDraft`, so the remaining due shown on the card is the one written; `classFull` and the
 pricing refusals come back as is and nothing is written. The reopened enrollments then rejoin the
 `DRAFT` calls of their class dated today or later, like any enrollment write. Past calls are
 completed with `preview_record_attendance`.
@@ -570,7 +571,9 @@ Refusals: `notConfigured`, `validationError`.
 
 The commit locks each call with a write conditional on the status the preview read: a call
 validated, reopened or cancelled since, or a student who left the class, is `staleDraft` and nothing
-is written. The result repeats the plan with `updatedById` and, per student, `added` and
+is written. It then locks the students' lines and compares each with the previewed `from`: a status
+entered since, a line added or removed is `staleDraft` too, so a teacher's input is never
+overwritten by a plan that did not show it. The result repeats the plan with `updatedById` and, per student, `added` and
 `updatedAt`.
 
 ## Canteen, snack and cashier receipts

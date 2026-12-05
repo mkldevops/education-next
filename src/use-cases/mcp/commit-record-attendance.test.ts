@@ -8,6 +8,7 @@ const transaction = vi.fn()
 const syncMeals = vi.fn()
 
 const tx = {
+  $queryRaw: vi.fn(),
   attendanceSession: { updateMany: vi.fn() },
   classAssignment: { findMany: vi.fn() },
   attendanceEntry: { updateMany: vi.fn(), create: vi.fn(), findMany: vi.fn() },
@@ -66,6 +67,18 @@ function rosterRow(studentId: string, name: string, isActive = true) {
 
 const updatedAt = new Date('2026-12-05T10:00:00.000Z')
 
+// Lignes déjà sur chaque appel, telles que l'aperçu les a lues.
+function currentEntries(byCall: Record<string, { studentId: string; status: string }[]>) {
+  tx.$queryRaw.mockImplementation((_sql: unknown, sessionId: string) =>
+    Promise.resolve(byCall[sessionId] ?? [])
+  )
+}
+
+const asPreviewed = {
+  'call-1': [{ studentId: 'student-1', status: 'ABSENT' }],
+  'call-2': [{ studentId: 'student-1', status: 'NOT_RECORDED' }],
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   claim.mockResolvedValue({ count: 1 })
@@ -79,6 +92,7 @@ beforeEach(() => {
   })
   transaction.mockImplementation((run: (client: typeof tx) => unknown) => run(tx))
   tx.attendanceSession.updateMany.mockResolvedValue({ count: 1 })
+  currentEntries(asPreviewed)
   tx.classAssignment.findMany.mockResolvedValue([
     rosterRow('student-1', 'Nahla'),
     rosterRow('student-2', 'Mouhammad'),
@@ -190,6 +204,46 @@ describe('commitRecordAttendance', () => {
     expect(await commitRecordAttendance(scope, input, { syncMeals })).toBe('staleDraft')
     expect(tx.attendanceEntry.updateMany).not.toHaveBeenCalled()
     expect(tx.attendanceEntry.create).not.toHaveBeenCalled()
+  })
+
+  it('refuses to overwrite a status entered since the preview', async () => {
+    currentEntries({ ...asPreviewed, 'call-1': [{ studentId: 'student-1', status: 'LATE' }] })
+
+    expect(await commitRecordAttendance(scope, input, { syncMeals })).toBe('staleDraft')
+    expect(tx.attendanceEntry.updateMany).not.toHaveBeenCalled()
+    expect(tx.attendanceEntry.create).not.toHaveBeenCalled()
+    expect(release).toHaveBeenCalledWith('school-1', input.draftId)
+    expect(syncMeals).not.toHaveBeenCalled()
+  })
+
+  it('refuses a student put on the list since the preview planned to add them', async () => {
+    currentEntries({
+      ...asPreviewed,
+      'call-1': [
+        { studentId: 'student-1', status: 'ABSENT' },
+        { studentId: 'student-2', status: 'NOT_RECORDED' },
+      ],
+    })
+
+    expect(await commitRecordAttendance(scope, input, { syncMeals })).toBe('staleDraft')
+    expect(tx.attendanceEntry.updateMany).not.toHaveBeenCalled()
+    expect(tx.attendanceEntry.create).not.toHaveBeenCalled()
+  })
+
+  it('refuses a line that left the call since the preview', async () => {
+    currentEntries({ ...asPreviewed, 'call-1': [] })
+
+    expect(await commitRecordAttendance(scope, input, { syncMeals })).toBe('staleDraft')
+    expect(tx.attendanceEntry.updateMany).not.toHaveBeenCalled()
+    expect(tx.attendanceEntry.create).not.toHaveBeenCalled()
+  })
+
+  it('locks the lines it compares, in the scope school', async () => {
+    await commitRecordAttendance(scope, input, { syncMeals })
+
+    const [sql, sessionId, schoolId] = tx.$queryRaw.mock.calls[0]
+    expect(sql.join('?')).toMatch(/FROM "AttendanceEntry"[\s\S]*"schoolId" = \?[\s\S]*FOR UPDATE/)
+    expect([sessionId, schoolId]).toEqual(['call-1', 'school-1'])
   })
 
   it('replays the stored result without writing again', async () => {

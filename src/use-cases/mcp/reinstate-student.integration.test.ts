@@ -401,9 +401,134 @@ describe.skipIf(!databaseUrl)('reinstating an archived student through the MCP t
     )
     expect(await commitReinstateStudent(otherScope, draft.confirmation)).toBe('draftNotFound')
 
+    // De même pour des présences : rejoué par l'école B, le brouillon n'écrit rien.
+    const present = await seedStudent('Voisin')
+    const attendance = await confirmed(
+      await previewRecordAttendance(scope, {
+        studentIds: [present.studentId],
+        dates: [dayAt(-30)],
+        status: 'PRESENT',
+      })
+    )
+    expect(attendance.plan).toMatchObject({
+      calls: [{ sessionId: callId, students: [{ id: present.studentId, from: null }] }],
+    })
+    expect(
+      await commitRecordAttendance(otherScope, attendance.confirmation, { syncMeals: noMealSync })
+    ).toBe('draftNotFound')
+
     expect(await readState(seed)).toEqual(left)
     expect(await raw.mcpDraft.count({ where: { schoolId: otherScope.schoolId } })).toBe(0)
     expect(await raw.attendanceEntry.count({ where: { attendanceSessionId: callId } })).toBe(0)
+  })
+
+  it('refuses a return whose payments moved since the preview', async () => {
+    const { schoolId } = scope
+    const seed = await seedStudent('Encaisse', { paid: 300 })
+    await archiveStudent(
+      { schoolId, studentId: seed.studentId, endMonth: LEFT_MONTH },
+      noMeals,
+      LEFT_AT
+    )
+    const left = await readState(seed)
+
+    const draft = await confirmed(
+      await previewReinstateStudent(scope, { studentIds: [seed.studentId] })
+    )
+    expect(draft.plan).toMatchObject({
+      students: [{ enrollments: [{ pricing: { paid: 300, after: { remaining: 700 } } }] }],
+    })
+    await raw.payment.create({
+      data: {
+        schoolId,
+        familyId: seed.familyId,
+        enrollmentId: seed.enrollmentId,
+        amount: 100,
+        method: 'CASH',
+        paidAt: new Date(),
+      },
+    })
+
+    expect(await commitReinstateStudent(scope, draft.confirmation)).toBe('staleDraft')
+    expect(await readState(seed)).toEqual(left)
+
+    // Un nouvel aperçu repart de l'encaissé à jour.
+    const { draft: fresh, result } = await reinstate([seed.studentId])
+    expect(fresh.plan).toMatchObject({
+      students: [{ enrollments: [{ pricing: { paid: 400, after: { remaining: 600 } } }] }],
+    })
+    expect(result).toMatchObject({
+      students: [{ enrollments: [{ totalAmount: 1000, remaining: 600 }] }],
+    })
+  })
+
+  it('refuses to overwrite a presence entered since the preview', async () => {
+    const { schoolId, userId } = scope
+    const listed = await seedStudent('Inscrit')
+    const missing = await seedStudent('Oublie')
+    const day = dayAt(-21)
+    const callId = await openCall(day, 'DRAFT', [listed.studentId])
+    const request = {
+      studentIds: [listed.studentId, missing.studentId],
+      dates: [day],
+      status: 'PRESENT' as const,
+    }
+    const entriesOf = async () =>
+      (
+        await raw.attendanceEntry.findMany({
+          where: { schoolId, attendanceSessionId: callId },
+          orderBy: { studentName: 'asc' },
+        })
+      ).map((entry) => ({ studentId: entry.studentId, status: entry.status }))
+    const commit = (confirmation: { draftId: string; checksum: string }) =>
+      commitRecordAttendance(scope, confirmation, { syncMeals: noMealSync })
+
+    // L'enseignant corrige la ligne après l'aperçu : sa saisie n'est pas écrasée.
+    const first = await confirmed(await previewRecordAttendance(scope, request))
+    expect(first.plan).toMatchObject({
+      calls: [
+        {
+          students: [
+            { id: listed.studentId, from: 'ABSENT' },
+            { id: missing.studentId, from: null },
+          ],
+        },
+      ],
+    })
+    await raw.attendanceEntry.updateMany({
+      where: { schoolId, attendanceSessionId: callId, studentId: listed.studentId },
+      data: { status: 'LATE', lateMinutes: 10 },
+    })
+    expect(await commit(first.confirmation)).toBe('staleDraft')
+    expect(await entriesOf()).toEqual([{ studentId: listed.studentId, status: 'LATE' }])
+
+    // L'élève à ajouter rejoint la liste après l'aperçu : même refus.
+    const second = await confirmed(await previewRecordAttendance(scope, request))
+    await raw.attendanceEntry.create({
+      data: {
+        schoolId,
+        attendanceSessionId: callId,
+        studentId: missing.studentId,
+        studentName: 'KARIM Oublie',
+        status: 'ABSENT',
+        updatedById: userId,
+      },
+    })
+    expect(await commit(second.confirmation)).toBe('staleDraft')
+    expect(await entriesOf()).toEqual([
+      { studentId: listed.studentId, status: 'LATE' },
+      { studentId: missing.studentId, status: 'ABSENT' },
+    ])
+
+    // Un aperçu refait sur l'état courant s'écrit.
+    const third = await confirmed(await previewRecordAttendance(scope, request))
+    expect(await commit(third.confirmation)).toMatchObject({
+      calls: [{ students: [{ added: false }, { added: false }] }],
+    })
+    expect(await entriesOf()).toEqual([
+      { studentId: listed.studentId, status: 'PRESENT' },
+      { studentId: missing.studentId, status: 'PRESENT' },
+    ])
   })
 
   it('replays the request: find, reinstate, gather the family, discount, attendance', async () => {

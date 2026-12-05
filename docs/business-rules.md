@@ -1618,6 +1618,8 @@ Owner: `src/domain/attendance-session.ts` (roster window, transitions),
     approval card shows.
   - The commit locks each call with a write conditional on the previewed status and re-reads the
     roster: a call that changed status or a student who left the class → `staleDraft`, nothing written.
+  - It never overwrites an input the plan did not show: each line is locked and compared with the
+    status the preview read, and a status entered since, a line added or removed → `staleDraft`.
   - A student of another school is `unknownStudent`; a draft is never found from another school.
 - **The entry mode is a school setting, not a choice on the call screen.** `attendance_entry_mode`
   is `LIST` (default for existing and new schools) or `ONE_BY_ONE` (`getAttendanceEntrySettings`,
@@ -2728,7 +2730,8 @@ A student is **skipped**, with the reason reported, when:
   - The status comes back `ACTIVE`, even for an enrollment that was `PENDING` when the student left.
   - The seat is checked again: an archived class → `classArchived`, a full one → `classFull`.
   - It runs under the family payment lock, in the transaction that reactivates the student, and the
-    commit refuses (`staleDraft`) a total that differs from the one previewed.
+    commit refuses (`staleDraft`) a total or a paid amount that differs from the one previewed: a
+    payment recorded or cancelled since asks for a new preview.
   - **Meals and childcare are not resumed.** The departure stopped them; the preview warns
     (`mealsNotResumed`, `childcareNotResumed`), lists them per student in the plan (`notResumed`)
     so the approval card shows them, and they are subscribed again on request.
