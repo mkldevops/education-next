@@ -1614,7 +1614,8 @@ Owner: `src/domain/attendance-session.ts` (roster window, transitions),
     dashboard runs it again.
   - It never opens, validates or cancels a call: a day without a call or with a cancelled one is a
     warning (`noCallOnDate`, `callCancelled`), and a plan with nothing to write is blocked
-    (`nothingToRecord`).
+    (`nothingToRecord`). The days left aside are kept in the plan (`notRecorded`), which is what the
+    approval card shows.
   - The commit locks each call with a write conditional on the previewed status and re-reads the
     roster: a call that changed status or a student who left the class → `staleDraft`, nothing written.
   - A student of another school is `unknownStudent`; a draft is never found from another school.
@@ -2729,7 +2730,8 @@ A student is **skipped**, with the reason reported, when:
   - It runs under the family payment lock, in the transaction that reactivates the student, and the
     commit refuses (`staleDraft`) a total that differs from the one previewed.
   - **Meals and childcare are not resumed.** The departure stopped them; the preview warns
-    (`mealsNotResumed`, `childcareNotResumed`) and they are subscribed again on request.
+    (`mealsNotResumed`, `childcareNotResumed`), lists them per student in the plan (`notResumed`)
+    so the approval card shows them, and they are subscribed again on request.
   - A period that has ended, or a departure that closed no enrollment, leaves the plain
     reinstatement, and the preview points to a new enrollment (`nextStep: preview_enroll_family`).
   - The reopened enrollments rejoin the `DRAFT` calls of their class dated today or later

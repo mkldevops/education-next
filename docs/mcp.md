@@ -414,8 +414,9 @@ the departure restores at the new price. A written-off remainder becomes owed ag
 (`writeOffCancelled`). The enrollment comes back `ACTIVE` whatever its status before the departure.
 
 Meals and childcare stopped at the departure are **not** resumed: the preview warns
-(`mealsNotResumed`, `childcareNotResumed`) and they are subscribed again explicitly. Other
-warnings: `planArchived`. Blockers: `notFound` (unknown, or another school's student),
+(`mealsNotResumed`, `childcareNotResumed`) and they are subscribed again explicitly. Each student
+of the plan also lists them in `notResumed` (`meals`, `childcare`): the assistant's approval card
+shows the plan, not the warnings. Other warnings: `planArchived`. Blockers: `notFound` (unknown, or another school's student),
 `alreadyActive`, `classArchived`, `classFull`, `totalBelowPaid`, `discountExceedsPlan`,
 `startMonthOutsidePeriod`, `noPaymentSchedule`, `noInstallmentDue`.
 
@@ -562,6 +563,8 @@ validated call is billed that day's meal again, and a child now absent from ever
 The tool never opens, validates or cancels a call. A day without a call (`noCallOnDate`), a
 cancelled call (`callCancelled`), a student without a class that day (`studentNotInClass`) or
 already at the requested status (`alreadyRecorded`) are warnings and are left out of the plan.
+The first three are also listed in the plan's `notRecorded` (`where`, `reason`), so the approval
+card, which shows the plan and not the warnings, says which requested days are not written.
 Blockers: `unknownStudent` (unknown, archived or another school's student), `nothingToRecord`.
 Refusals: `notConfigured`, `validationError`.
 

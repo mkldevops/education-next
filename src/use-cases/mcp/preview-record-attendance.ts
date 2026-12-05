@@ -24,6 +24,13 @@ type PlannedCall = {
   students: { id: string; name: string; from: EntryStatus | null }[]
 }
 
+// Ce que le plan laisse de côté. Dans le plan, pas seulement en avertissement : la carte de
+// validation ne montre que lui.
+type NotRecorded = {
+  where: string
+  reason: 'studentNotInClass' | 'noCallOnDate' | 'callCancelled'
+}
+
 function utcDay(value: string) {
   return new Date(`${value}T00:00:00.000Z`)
 }
@@ -60,6 +67,7 @@ export async function previewRecordAttendance(
   const dates = [...new Set(parsed.data.dates)].sort()
   const warnings: McpFinding[] = []
   const blockers: McpFinding[] = []
+  const notRecorded: NotRecorded[] = []
 
   const [students, assignments] = await Promise.all([
     readGw.findStudentIdentities(schoolId, studentIds),
@@ -87,11 +95,9 @@ export async function previewRecordAttendance(
           (row.endAt === null || row.endAt >= endsFrom)
       )
       if (held.length === 0) {
-        warnings.push({
-          field: 'studentIds',
-          value: `${date} · ${nameById.get(studentId)}`,
-          reason: 'studentNotInClass',
-        })
+        const where = `${date} · ${nameById.get(studentId)}`
+        notRecorded.push({ where, reason: 'studentNotInClass' })
+        warnings.push({ field: 'studentIds', value: where, reason: 'studentNotInClass' })
       }
       for (const { classPeriod } of held) {
         const entry = classes.get(classPeriod.id) ?? {
@@ -125,11 +131,9 @@ export async function previewRecordAttendance(
       )
       const usable = opened.filter((session) => session.status !== 'CANCELLED')
       if (usable.length === 0) {
-        warnings.push({
-          field: 'dates',
-          value: where,
-          reason: opened.length === 0 ? 'noCallOnDate' : 'callCancelled',
-        })
+        const reason = opened.length === 0 ? 'noCallOnDate' : 'callCancelled'
+        notRecorded.push({ where, reason })
+        warnings.push({ field: 'dates', value: where, reason })
         continue
       }
       for (const session of usable) {
@@ -170,6 +174,6 @@ export async function previewRecordAttendance(
     return blockedPreview([], warnings, blockers)
   }
 
-  const resolved = { tool: RECORD_ATTENDANCE_TOOL, status, lateMinutes, calls }
+  const resolved = { tool: RECORD_ATTENDANCE_TOOL, status, lateMinutes, notRecorded, calls }
   return saveDraftPreview(scope, RECORD_ATTENDANCE_TOOL, resolved, [], warnings, blockers)
 }

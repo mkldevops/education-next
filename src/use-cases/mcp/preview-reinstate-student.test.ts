@@ -167,7 +167,13 @@ describe('previewReinstateStudent', () => {
       draftId: 'draft-1',
       plan: {
         students: [
-          { id: NAHLA, mode: 'reinstateOnly', enrollments: [], nextStep: 'preview_enroll_family' },
+          {
+            id: NAHLA,
+            mode: 'reinstateOnly',
+            notResumed: [],
+            enrollments: [],
+            nextStep: 'preview_enroll_family',
+          },
         ],
       },
     })
@@ -245,6 +251,7 @@ describe('previewReinstateStudent', () => {
       plan: {
         students: [
           {
+            notResumed: ['meals', 'childcare'],
             enrollments: [
               { pricing: { before: { totalAmount: 200, remaining: 0, writeOffAmount: 100 } } },
             ],

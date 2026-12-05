@@ -42,6 +42,8 @@ type PlannedStudent = {
   name: string
   leftAt: string | null
   mode: 'undoDeparture' | 'reinstateOnly'
+  // Dans le plan, pas seulement en avertissement : la carte de validation ne montre que lui.
+  notResumed: ('meals' | 'childcare')[]
   enrollments: PlannedEnrollment[]
   nextStep: 'preview_enroll_family' | null
 }
@@ -175,10 +177,13 @@ export async function previewReinstateStudent(scope: DraftScope, input: Input, d
       planned.push(entry)
     }
 
+    const notResumed: PlannedStudent['notResumed'] = []
     if (student.mealAccounts.length > 0) {
+      notResumed.push('meals')
       warnings.push({ field: 'studentIds', value: name, reason: 'mealsNotResumed' })
     }
     if (student.childcareSubscriptions.some((subscription) => subscription.endMonth !== null)) {
+      notResumed.push('childcare')
       warnings.push({ field: 'studentIds', value: name, reason: 'childcareNotResumed' })
     }
 
@@ -192,6 +197,7 @@ export async function previewReinstateStudent(scope: DraftScope, input: Input, d
       name,
       leftAt: student.leftAt?.toISOString() ?? null,
       mode: planned.length > 0 ? 'undoDeparture' : 'reinstateOnly',
+      notResumed,
       enrollments: planned,
       nextStep: planned.length > 0 || stillEnrolled ? null : 'preview_enroll_family',
     })

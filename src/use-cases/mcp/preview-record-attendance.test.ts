@@ -102,6 +102,7 @@ describe('previewRecordAttendance', () => {
         tool: 'record_attendance',
         status: 'PRESENT',
         lateMinutes: null,
+        notRecorded: [],
         calls: [
           {
             sessionId: 'call-1',
@@ -180,10 +181,35 @@ describe('previewRecordAttendance', () => {
     )
 
     expect(result).toMatchObject({
-      plan: { calls: [{ sessionId: 'call-2', date: '2026-11-28' }] },
+      plan: {
+        notRecorded: [{ where: '2026-11-21 · Nahla KARIM', reason: 'studentNotInClass' }],
+        calls: [{ sessionId: 'call-2', date: '2026-11-28' }],
+      },
       warnings: [
         { field: 'studentIds', value: '2026-11-21 · Nahla KARIM', reason: 'studentNotInClass' },
       ],
+    })
+  })
+
+  it('keeps in the plan the days it leaves aside, for the approval card', async () => {
+    const gw = gateways({
+      sessions: [call('call-x', '2026-11-21', 'CANCELLED'), call('call-2', '2026-12-05', 'DRAFT')],
+    })
+
+    const result = await preview(
+      { studentIds: [NAHLA], dates: ['2026-11-21', '2026-11-28', '2026-12-05'], status: 'PRESENT' },
+      gw
+    )
+
+    expect(result).toMatchObject({
+      draftId: 'draft-1',
+      plan: {
+        notRecorded: [
+          { where: '2026-11-21 · CP A', reason: 'callCancelled' },
+          { where: '2026-11-28 · CP A', reason: 'noCallOnDate' },
+        ],
+        calls: [{ sessionId: 'call-2', date: '2026-12-05' }],
+      },
     })
   })
 

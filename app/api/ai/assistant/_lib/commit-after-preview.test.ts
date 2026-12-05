@@ -12,6 +12,16 @@ describe('commitAfterPreview', () => {
     })
   })
 
+  it.each(['reinstate_student', 'record_attendance'])(
+    'forces the commit of %s too: the card is the only confirmation',
+    (tool) => {
+      const steps = [{ toolResults: [{ toolName: `preview_${tool}`, output: clean }] }]
+      expect(commitAfterPreview(steps, new Set([`preview_${tool}`, `commit_${tool}`]))).toEqual({
+        toolChoice: { type: 'tool', toolName: `commit_${tool}` },
+      })
+    }
+  )
+
   it('lets the model speak when the preview is blocked', () => {
     const blocked = { draftId: null, checksum: null, blockers: [{ reason: 'nothingDue' }] }
     const steps = [{ toolResults: [{ toolName: 'preview_record_payment', output: blocked }] }]
