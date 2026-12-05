@@ -7,7 +7,6 @@ import { attendanceOccurrenceKey } from '@/domain/attendance-frequency'
 import { missingRosterStudents, planCancellationTransition } from '@/domain/attendance-session'
 import { planningWeekday } from '@/domain/current-week-dates'
 import { readsAsOptedIn } from '@/domain/feature-flags'
-import { absenceReasonGateway } from '@/gateways/absence-reason-gateway'
 import { ATTENDANCE_ENABLED_CONFIG_KEY } from '@/lib/attendance-config'
 import { db } from '@/lib/db'
 import { isActiveSchoolAdmin } from '@/lib/school-context'
@@ -16,6 +15,10 @@ import {
   refreshSessionRoster,
   rosterEntry,
 } from '@/use-cases/attendance/attendance-roster'
+import {
+  attendanceEntryChangeSchema,
+  updateAttendanceEntry,
+} from '@/use-cases/attendance/record-attendance-entry'
 import { getAttendanceEntrySettings } from '@/use-cases/config/get-attendance-entry-settings'
 import { getAttendanceFrequency } from '@/use-cases/config/get-attendance-frequency'
 import { syncMealAbsencesFromAttendance } from '@/use-cases/meals/sync-meal-absences-from-attendance'
@@ -35,14 +38,9 @@ const openAdhocSchema = z.object({
   classPeriodId: z.uuid(),
   occurredOn: utcDay,
 })
-const updateSchema = z.object({
+const updateSchema = attendanceEntryChangeSchema.extend({
   sessionId: z.uuid(),
   entryId: z.uuid(),
-  status: z.enum(['NOT_RECORDED', 'PRESENT', 'ABSENT', 'LATE']),
-  // Omitted fields preserve existing values for callers using the pre-R2 payload.
-  lateMinutes: z.number().int().min(0).max(1440).nullable().optional(),
-  message: z.string().max(1000).nullable().optional(),
-  absenceReasonId: z.uuid().nullable().optional(),
 })
 const sessionSchema = z.object({ sessionId: z.uuid() })
 const cancellationSchema = z.object({ sessionId: z.uuid(), cancelled: z.boolean() })
@@ -210,47 +208,14 @@ export async function updateAttendanceEntryAction(input: unknown) {
   const resolved = await resolveOperableSession(parsed.data.sessionId)
   if (typeof resolved === 'string') return resolved
   const { actor } = resolved
-  const reason = await resolveAbsenceReason(
-    actor.schoolId,
-    parsed.data.status,
-    parsed.data.absenceReasonId
-  )
-  if (reason === 'absenceReasonNotFound') return reason
-  const data = {
-    status: parsed.data.status,
-    ...reason,
-    updatedById: actor.userId,
-    ...(parsed.data.status === 'LATE'
-      ? parsed.data.lateMinutes === undefined
-        ? {}
-        : { lateMinutes: parsed.data.lateMinutes }
-      : { lateMinutes: null }),
-    ...(parsed.data.message === undefined ? {} : { message: parsed.data.message }),
-  }
-  const updated = await db.attendanceEntry.updateMany({
-    where: {
-      id: parsed.data.entryId,
-      attendanceSessionId: parsed.data.sessionId,
-      schoolId: actor.schoolId,
-    },
-    data,
+  const result = await updateAttendanceEntry({
+    ...parsed.data,
+    schoolId: actor.schoolId,
+    actorId: actor.userId,
   })
-  if (updated.count !== 1) return 'notFound' as const
+  if (result !== 'OK') return result
   revalidateAttendance()
   return 'OK' as const
-}
-
-async function resolveAbsenceReason(
-  schoolId: string,
-  status: z.infer<typeof updateSchema>['status'],
-  absenceReasonId: string | null | undefined
-) {
-  if (status !== 'ABSENT') return { absenceReasonId: null, absenceReasonLabel: null }
-  if (absenceReasonId === undefined) return {}
-  if (absenceReasonId === null) return { absenceReasonId: null, absenceReasonLabel: null }
-  const reason = await absenceReasonGateway.findActive(schoolId, absenceReasonId)
-  if (!reason) return 'absenceReasonNotFound' as const
-  return { absenceReasonId: reason.id, absenceReasonLabel: reason.label }
 }
 
 export async function markAllPresentAction(input: unknown) {

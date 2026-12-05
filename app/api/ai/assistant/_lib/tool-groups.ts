@@ -23,7 +23,7 @@ export const CORE_TOOLS = [
 /** Un aperçu et son `commit_*` restent dans le même groupe : le commit forcé doit être actif. */
 export const TOOL_GROUPS = {
   enrollments: {
-    label: 'enroll a family, change, merge or split families, move or archive a student',
+    label: 'enroll a family, change, merge or split families, move, archive or reinstate a student',
     tools: [
       'preview_enroll_family',
       'commit_enroll_family',
@@ -37,6 +37,8 @@ export const TOOL_GROUPS = {
       'delete_family',
       'move_student_to_class',
       'archive_student',
+      'preview_reinstate_student',
+      'commit_reinstate_student',
     ],
   },
   payments: {
@@ -69,7 +71,8 @@ export const TOOL_GROUPS = {
     ],
   },
   schedule: {
-    label: 'weekly class schedule, events, attendance calls (incl. adding new students to a call)',
+    label:
+      'weekly class schedule, events, attendance calls (add new students to a call, mark named students present, absent or late)',
     tools: [
       'list_class_schedule_slots',
       'create_class_schedule_slot',
@@ -84,6 +87,8 @@ export const TOOL_GROUPS = {
       'duplicate_event',
       'list_attendance_calls',
       'refresh_attendance_roster',
+      'preview_record_attendance',
+      'commit_record_attendance',
     ],
   },
   meals: {

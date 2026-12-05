@@ -5,6 +5,7 @@ import {
   departureSettlement,
   legacyDepartureMonth,
   legacyDepartureTotal,
+  reopenableDepartures,
 } from '@/domain/student-departure'
 
 const period = {
@@ -112,5 +113,48 @@ describe('legacyDepartureTotal', () => {
     expect(legacyDepartureTotal({ ...enrollment, periodStart: null }, '2026-10', 0, 'EUR')).toBe(
       1000
     )
+  })
+})
+
+describe('reopenableDepartures', () => {
+  const year = { id: 'period-1', endAt: new Date('2027-06-30T00:00:00.000Z') }
+  const lastYear = { id: 'period-0', endAt: new Date('2026-06-30T00:00:00.000Z') }
+
+  it('keeps the enrollment of a period still running, its last day included', () => {
+    const closed = [{ id: 'a', period: year }]
+
+    expect(reopenableDepartures(closed, '2026-12-05')).toEqual(closed)
+    expect(reopenableDepartures(closed, '2027-06-30')).toEqual(closed)
+    expect(reopenableDepartures(closed, '2027-07-01')).toEqual([])
+  })
+
+  it('drops an ended period and an enrollment that never held a class', () => {
+    expect(
+      reopenableDepartures(
+        [
+          { id: 'a', period: lastYear },
+          { id: 'b', period: null },
+        ],
+        '2026-12-05'
+      )
+    ).toEqual([])
+  })
+
+  it('keeps the most recent enrollment of a period only', () => {
+    expect(
+      reopenableDepartures(
+        [
+          { id: 'recent', period: year },
+          { id: 'older', period: year },
+        ],
+        '2026-12-05'
+      )
+    ).toEqual([{ id: 'recent', period: year }])
+  })
+
+  it('keeps none for a period that already holds an open enrollment', () => {
+    expect(
+      reopenableDepartures([{ id: 'a', period: year }], '2026-12-05', new Set(['period-1']))
+    ).toEqual([])
   })
 })

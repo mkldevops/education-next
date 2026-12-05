@@ -34,6 +34,7 @@ describe('findStudentsFromMcp', () => {
         personId: 'person-1',
         name: 'Ali',
         lastname: 'Madi',
+        archived: false,
         families: [{ id: 'family-1', name: 'Madi' }],
         enrollments: [
           {
@@ -45,6 +46,81 @@ describe('findStudentsFromMcp', () => {
         ],
       },
     ])
+  })
+
+  it('does not read archived students unless asked', async () => {
+    const findStudents = vi.fn().mockResolvedValue([])
+    const findArchivedStudents = vi.fn()
+
+    await findStudentsFromMcp({ schoolId: 'school-1' }, { query: 'ali' }, {
+      findStudents,
+      findArchivedStudents,
+    } as never)
+
+    expect(findArchivedStudents).not.toHaveBeenCalled()
+  })
+
+  it('adds archived students with their departure and closed enrollment', async () => {
+    const findStudents = vi.fn().mockResolvedValue([row])
+    const findArchivedStudents = vi.fn().mockResolvedValue([
+      {
+        id: 'student-2',
+        leftAt: new Date('2026-11-14T09:30:00.000Z'),
+        formerClassLabel: null,
+        person: {
+          id: 'person-2',
+          name: 'Nahla',
+          lastname: 'Madi',
+          families: [{ family: { id: 'family-1', name: 'Madi' } }],
+        },
+        enrollments: [
+          {
+            id: 'enr-2',
+            status: 'COMPLETED',
+            endMonth: new Date('2026-11-01T00:00:00.000Z'),
+            plan: { id: 'plan-1', name: 'Annuel' },
+            classAssignments: [
+              {
+                classPeriod: {
+                  id: 'cp-1',
+                  name: 'CP A',
+                  period: { id: 'period-1', name: '2026-2027' },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    ])
+
+    const result = await findStudentsFromMcp(
+      { schoolId: 'school-1' },
+      { query: 'madi', includeArchived: true },
+      { findStudents, findArchivedStudents } as never
+    )
+
+    expect(findArchivedStudents).toHaveBeenCalledWith('school-1', 'madi', 10)
+    expect(result).toHaveLength(2)
+    expect(result[1]).toEqual({
+      id: 'student-2',
+      personId: 'person-2',
+      name: 'Nahla',
+      lastname: 'Madi',
+      archived: true,
+      leftAt: '2026-11-14',
+      formerClassLabel: null,
+      families: [{ id: 'family-1', name: 'Madi' }],
+      enrollments: [
+        {
+          id: 'enr-2',
+          status: 'COMPLETED',
+          endMonth: '2026-11',
+          plan: { id: 'plan-1', name: 'Annuel' },
+          classes: [{ id: 'cp-1', name: 'CP A' }],
+          period: { id: 'period-1', name: '2026-2027' },
+        },
+      ],
+    })
   })
 
   it('rejects a one-letter query', async () => {

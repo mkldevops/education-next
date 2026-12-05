@@ -4003,7 +4003,11 @@
           "preview_record_teacher_expense": "Aperçu de note de dépense",
           "commit_record_teacher_expense": "Enregistrer la note de dépense",
           "preview_class_schedule": "Préparer un planning complet",
-          "commit_class_schedule": "Engager un planning complet"
+          "commit_class_schedule": "Engager un planning complet",
+          "preview_record_attendance": "Aperçu de saisie de présences",
+          "commit_record_attendance": "Enregistrer les présences",
+          "preview_reinstate_student": "Aperçu de réintégration",
+          "commit_reinstate_student": "Réintégrer l'élève"
         },
         "summary": {
           "family": "Famille",
