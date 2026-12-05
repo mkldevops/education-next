@@ -1222,6 +1222,23 @@ An active teacher of the same school with the same name, in either order, or the
 `possibleDuplicate` with the matches' identity and writes nothing, and `allowDuplicate: true` creates
 the homonym once the administrator says it is someone else. The check is advisory, not a lock: two
 concurrent calls for the same name can both create. The dashboard form does not check.
+
+**A student who came back is one request, several cards.** The prompt tells the model to look for a
+student it cannot find with `find_students { includeArchived: true }`, to reinstate through
+`preview_reinstate_student`, to group students in a family with `preview_merge_families` (after a
+`preview_split_family` when their family also holds people who stay), and to mark attendance with
+`preview_record_attendance`, validated calls included. Steps that build on each other are one task:
+after each approved card the model goes on to the next step and never asks « on continue ? » in
+text. Each write still has its own card — there is no card covering several writes.
+
+**A discount without an amount proposes the sibling's.** « Remise sur les tarifs entiers » names no
+amount. The model reads each enrollment's `discount` in `get_family_payments` and, when a sibling
+has one, sends that amount to `preview_update_enrollment`, saying where it comes from: the card,
+which shows the total before and after, is the confirmation of the amount. It asks only when no
+sibling has a discount or when the amount exceeds the student's plan (`discountExceedsPlan`). A
+discount needs an open enrollment, hence the reinstatement first. Payments disabled, the rule is
+not sent.
+
 **Assistant answers link to the records they name.** The prompt lists each entity's dashboard path
 (detail page when one exists, list page otherwise) and asks for Markdown links. The chat renders only
 links and bold (`app/[locale]/(dashboard)/_components/ai-chat/message-text.tsx`), and only a link
@@ -1579,9 +1596,28 @@ Owner: `src/domain/attendance-session.ts` (roster window, transitions),
   `/dashboard/attendance` — active classes of a period, UTC days, closures keeping only opened calls —
   over at most 31 days (`MCP_ATTENDANCE_RANGE_MAX_DAYS`). It publishes each call's class, slot, status
   and session id, not its students or entries, and is refused with `notConfigured` when
-  `attendance_enabled` is off. Its only write is `refresh_attendance_roster`
-  (`src/use-cases/mcp/refresh-attendance-roster.ts`), the call screen's refresh with added students
+  `attendance_enabled` is off. `refresh_attendance_roster`
+  (`src/use-cases/mcp/refresh-attendance-roster.ts`) is the call screen's refresh with added students
   `NOT_RECORDED`.
+- **The MCP records the attendance of named students, validated calls included.**
+  `preview_record_attendance` / `commit_record_attendance`
+  (`src/use-cases/mcp/preview-record-attendance.ts`, `commit-record-attendance.ts`) set one status for
+  up to 30 students on up to 14 days, on the calls already opened for the class each student held
+  that day (`findRoster`'s rule). They write through `recordStudentAttendance()`
+  (`src/use-cases/attendance/record-attendance-entry.ts`), the use case behind
+  `updateAttendanceEntryAction`, with the roster's `studentName` and the caller as `updatedById`.
+  - A student missing from the list of a past call — reinstated after it was taken — is added to it.
+  - A `VALIDATED` call is corrected and stays validated: the entry keeps who changed it and when
+    (`updatedById`, `updatedAt`), the preview warns (`validatedCallCorrected`), and the day's meals
+    are recomputed as on a validation (`syncMealAbsencesFromAttendance`), which can bill or credit a
+    meal. A failed recompute is logged and never undoes the entries; re-validating the call from the
+    dashboard runs it again.
+  - It never opens, validates or cancels a call: a day without a call or with a cancelled one is a
+    warning (`noCallOnDate`, `callCancelled`), and a plan with nothing to write is blocked
+    (`nothingToRecord`).
+  - The commit locks each call with a write conditional on the previewed status and re-reads the
+    roster: a call that changed status or a student who left the class → `staleDraft`, nothing written.
+  - A student of another school is `unknownStudent`; a draft is never found from another school.
 - **The entry mode is a school setting, not a choice on the call screen.** `attendance_entry_mode`
   is `LIST` (default for existing and new schools) or `ONE_BY_ONE` (`getAttendanceEntrySettings`,
   `src/domain/attendance-entry-mode.ts`). `LIST` shows the whole roster on one screen with P/R/A
@@ -2675,6 +2711,29 @@ A student is **skipped**, with the reason reported, when:
   admins only) sets `isActive` back to true and clears `leftAt`. Its enrollments stay `COMPLETED`
   with their `endMonth` and arrears: a return is a new enrollment. A student of another school or
   already active → `notFound`.
+- **A return within the period undoes the departure** (`undoStudentDeparture()`, same file; reached
+  through the MCP pair `preview_reinstate_student` / `commit_reinstate_student`, the dashboard button
+  keeps the plain reinstatement). An enrollment is reopenable (`reopenableDepartures()`,
+  `src/domain/student-departure.ts`) when it is `COMPLETED` with an `endMonth`, its period has not
+  ended on the school's day, and the student holds no open enrollment in that period. Reopening
+  reverses `archiveStudent()`: status `ACTIVE`, `endMonth`, `writeOffAmount` and `writeOffReason`
+  cleared, the class assignment the departure ended reopened (`endAt` null, original `startAt` kept),
+  and the total restored to the plan's amount owed for the enrollment's `startMonth` and
+  `firstInstallmentAmount`, minus its discount.
+  - The total is recomputed from the plan's **current** price, not stored at the departure: a plan
+    repriced in between restores at the new price. A total below the amount already paid →
+    `totalBelowPaid`; the pricing refusals of an enrollment change apply (`discountExceedsPlan`,
+    `startMonthOutsidePeriod`, `noPaymentSchedule`, `noInstallmentDue`).
+  - The status comes back `ACTIVE`, even for an enrollment that was `PENDING` when the student left.
+  - The seat is checked again: an archived class → `classArchived`, a full one → `classFull`.
+  - It runs under the family payment lock, in the transaction that reactivates the student, and the
+    commit refuses (`staleDraft`) a total that differs from the one previewed.
+  - **Meals and childcare are not resumed.** The departure stopped them; the preview warns
+    (`mealsNotResumed`, `childcareNotResumed`) and they are subscribed again on request.
+  - A period that has ended, or a departure that closed no enrollment, leaves the plain
+    reinstatement, and the preview points to a new enrollment (`nextStep: preview_enroll_family`).
+  - The reopened enrollments rejoin the `DRAFT` calls of their class dated today or later
+    (`syncOpenAttendanceRosters`); past calls are completed by the attendance tool below.
 - **Importing a list of former students** (« Importer une liste », `?status=former`, admins only, shown
   only while the AI assistant is enabled). Up to 4 files (6 MB each, 10 MB in all): PNG/JPEG/WebP
   photo, PDF, CSV/TXT or `.xlsx`. `.xlsx` is converted to `;` text on the server (`read-excel-file`,

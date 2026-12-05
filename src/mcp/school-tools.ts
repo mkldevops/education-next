@@ -930,7 +930,9 @@ export function listSchoolTools(scope: DraftScope): SchoolTool[] {
           'retire, absent il est gardé tant que ni la formule ni le mois de début ne changent ' +
           '(sinon remis à zéro, avertissement `firstInstallmentReset`). Une arrivée en cours ' +
           "d'année se dicte par `startMonth` + `firstInstallmentAmount`, jamais par " +
-          "`discount` ni `totalAmount`. Le plan porte l'échéancier avant et après " +
+          '`discount` ni `totalAmount`. Une remise demandée sans montant reprend celle de la ' +
+          'fratrie, lue dans `get_family_payments` (`discount`) : la carte de validation ' +
+          "confirme le montant. Le plan porte l'échéancier avant et après " +
           "(`schedule.before` / `schedule.after`, mois et montant) ; l'avertissement " +
           '`discountWithFirstInstallment` signale une remise ajoutée à un premier mois réduit.',
         inputSchema: previewUpdateEnrollmentSchema,
@@ -976,8 +978,9 @@ export function listSchoolTools(scope: DraftScope): SchoolTool[] {
           '`paidAmount` donne le montant reçu sur les inscriptions ouvertes. Sans suivi, le solde ' +
           'annuel restant n’est pas un retard. Chaque inscription rend `installments` : ses ' +
           'échéances (mois, montant) et leur statut PAID, PARTIAL ou UNPAID selon le montant reçu, ' +
-          'imputé dans l’ordre des dates — c’est la liste des mois couverts. Sert aussi à ' +
-          'retrouver un paiement avant de l’annuler.',
+          'imputé dans l’ordre des dates — c’est la liste des mois couverts. Chaque inscription ' +
+          'rend aussi sa remise (`discount`) : pour une remise demandée sans montant, reprendre ' +
+          'celle d’un frère ou d’une sœur. Sert aussi à retrouver un paiement avant de l’annuler.',
         inputSchema: mcpFamilyPaymentsSchema,
         annotations: { readOnlyHint: true, openWorldHint: false },
         kind: 'read',
