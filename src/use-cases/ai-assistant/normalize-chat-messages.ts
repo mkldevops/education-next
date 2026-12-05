@@ -1,10 +1,16 @@
 import type { FileUIPart, TextUIPart, UIMessage } from 'ai'
 import {
+  AI_ASSISTANT_CONTEXT,
   AI_ASSISTANT_DATA_URL_PREFIX,
   AI_ASSISTANT_LIMITS,
   AI_ASSISTANT_MAX_IMAGE_BASE64_LENGTH,
   AI_ASSISTANT_PDF_TYPE,
+  AI_ASSISTANT_SUMMARY_LIMITS,
+  CONTEXT_SUMMARY_PART,
+  contextWindowStart,
   isAiAssistantAttachmentType,
+  readContextSummary,
+  recentTurnsStart,
 } from '@/domain/ai-assistant'
 import type { ImageSanitizer } from './sanitize-image'
 
@@ -114,6 +120,11 @@ function replayToolPart(part: UnknownRecord): ToolPart | null | 'invalid' {
  * refuser la requête entière plutôt que d'être passés au fournisseur. Chaque image est
  * réencodée, même celles des tours précédents, puisqu'un client peut les remplacer.
  *
+ * Avant le dernier résumé (`data-contextSummary`), les messages ne servent qu'à
+ * l'enregistrement : leurs pièces jointes deviennent un libellé et ne comptent plus. Les
+ * bornes de messages et de résultats d'outils portent sur la fenêtre envoyée au modèle ;
+ * l'historique complet n'a qu'un plafond large contre un client abusif.
+ *
  * Les URL distantes ne sont jamais suivies : seule une `data:` acceptée par le préfixe
  * strict atteint le décodeur, donc aucun téléchargement arbitraire n'est possible.
  */
@@ -126,11 +137,31 @@ export async function normalizeChatMessages(
 ): Promise<NormalizeChatMessagesResult> {
   if (!isRecord(raw) || !Array.isArray(raw.messages)) return { status: 'invalidRequest' }
   if (raw.messages.length === 0) return { status: 'invalidRequest' }
-  if (raw.messages.length > AI_ASSISTANT_LIMITS.maxMessages) return { status: 'tooManyMessages' }
+  if (raw.messages.length > AI_ASSISTANT_CONTEXT.maxStoredMessages) {
+    return { status: 'tooManyMessages' }
+  }
+  const shapes: { role: string; parts: { type: string }[] }[] = []
+  for (const item of raw.messages) {
+    if (!isRecord(item) || !Array.isArray(item.parts)) return { status: 'invalidRequest' }
+    if (!item.parts.every((part) => isRecord(part) && typeof part.type === 'string')) {
+      return { status: 'invalidRequest' }
+    }
+    shapes.push({
+      role: String(item.role),
+      parts: item.role === 'assistant' ? (item.parts as { type: string }[]) : [],
+    })
+  }
+  const windowStart = contextWindowStart(shapes)
+  if (shapes[windowStart]?.role !== 'user') return { status: 'invalidRequest' }
+  if (raw.messages.length - windowStart > AI_ASSISTANT_LIMITS.maxMessages) {
+    return { status: 'tooManyMessages' }
+  }
+  const recentStart = recentTurnsStart(shapes, windowStart)
 
   const messages: UIMessage[] = []
   let imagesInRequest = 0
   let toolChars = 0
+  let storedToolChars = 0
   let pendingApproval = false
 
   for (const [index, item] of raw.messages.entries()) {
@@ -154,6 +185,14 @@ export async function normalizeChatMessages(
       }
 
       if (role === 'assistant') {
+        if (part.type === CONTEXT_SUMMARY_PART) {
+          const summary = readContextSummary(part)
+          if (summary === null || summary.length > AI_ASSISTANT_SUMMARY_LIMITS.maxSummaryChars) {
+            return { status: 'invalidRequest' }
+          }
+          parts.push({ type: CONTEXT_SUMMARY_PART, data: { text: summary } })
+          continue
+        }
         if (part.type === 'step-start') {
           parts.push({ type: 'step-start' })
           continue
@@ -164,10 +203,17 @@ export async function normalizeChatMessages(
           if (replayed === 'invalid') return { status: 'invalidRequest' }
           if (replayed === null) continue
           // Les résultats d'outils rejoués coûtent des jetons à chaque tour : leur budget est
-          // celui de la requête entière, plus large que celui d'un message saisi.
-          toolChars += JSON.stringify(replayed).length
-          if (toolChars > AI_ASSISTANT_LIMITS.maxToolReplayChars) {
+          // celui des tours récents, seuls rejoués en entier, plus large que celui d'un message.
+          const size = JSON.stringify(replayed).length
+          storedToolChars += size
+          if (storedToolChars > AI_ASSISTANT_CONTEXT.maxStoredToolChars) {
             return { status: 'messageTooLong' }
+          }
+          if (index >= recentStart) {
+            toolChars += size
+            if (toolChars > AI_ASSISTANT_LIMITS.maxToolReplayChars) {
+              return { status: 'messageTooLong' }
+            }
           }
           if (index === raw.messages.length - 1 && replayed.state === 'approval-responded') {
             pendingApproval = true
@@ -185,6 +231,12 @@ export async function normalizeChatMessages(
         return { status: 'forbiddenFile' }
       }
       if (typeof part.url !== 'string') return { status: 'forbiddenFile' }
+
+      if (index < windowStart) {
+        const name = typeof part.filename === 'string' ? part.filename.slice(0, 120) : 'document'
+        parts.push({ type: 'text', text: `[fichier: ${name}]` } satisfies TextUIPart)
+        continue
+      }
 
       imagesInMessage += 1
       imagesInRequest += 1

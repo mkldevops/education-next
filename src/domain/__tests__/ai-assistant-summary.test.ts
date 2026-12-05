@@ -15,6 +15,7 @@ describe('assistantContextLoad', () => {
     expect(assistantContextLoad([text('user', 'Bonjour')])).toEqual({
       heavy: false,
       toolBudget: false,
+      summarizeThrough: null,
     })
   })
 
@@ -36,6 +37,7 @@ describe('assistantContextLoad', () => {
     expect(assistantContextLoad([text('user', 'liste'), big])).toEqual({
       heavy: true,
       toolBudget: true,
+      summarizeThrough: null,
     })
   })
 
@@ -44,7 +46,50 @@ describe('assistantContextLoad', () => {
       role: 'user',
       parts: Array.from({ length: 6 }, () => ({ type: 'file' })),
     }
-    expect(assistantContextLoad([photos])).toEqual({ heavy: true, toolBudget: false })
+    expect(assistantContextLoad([photos])).toEqual({
+      heavy: true,
+      toolBudget: false,
+      summarizeThrough: null,
+    })
+  })
+
+  it('summarizes through the message before the three most recent turns', () => {
+    const messages = Array.from({ length: 30 }, (_, index) =>
+      text(index % 2 ? 'assistant' : 'user', 'x')
+    )
+    expect(assistantContextLoad(messages).summarizeThrough).toBe(23)
+  })
+
+  it('ignores tool results older than the recent turns', () => {
+    const big = {
+      role: 'assistant',
+      parts: [
+        { type: 'tool-list_families', state: 'output-available', output: 'y'.repeat(46_000) },
+      ],
+    }
+    const later = Array.from({ length: 6 }, (_, index) =>
+      text(index % 2 ? 'assistant' : 'user', 'x')
+    )
+    expect(assistantContextLoad([text('user', 'liste'), big, ...later]).heavy).toBe(false)
+  })
+
+  it('only counts the messages after the last summary', () => {
+    const messages = Array.from({ length: 30 }, (_, index) =>
+      text(index % 2 ? 'assistant' : 'user', 'x')
+    )
+    const summarized = {
+      role: 'assistant',
+      parts: [
+        { type: 'text', text: 'x' },
+        { type: 'data-contextSummary', data: { text: 'Résumé' } },
+      ],
+    }
+    messages[23] = summarized as (typeof messages)[number]
+    expect(assistantContextLoad(messages)).toEqual({
+      heavy: false,
+      toolBudget: false,
+      summarizeThrough: null,
+    })
   })
 })
 
@@ -123,5 +168,19 @@ describe('assistantSummaryTranscript', () => {
         { role: 'user', parts: [{ type: 'tool-cancel_receipt', state: 'output-available' }] },
       ])
     ).toBe('')
+  })
+})
+
+describe('assistantSummaryTranscript with an earlier summary', () => {
+  it('carries the previous summary into the next one', () => {
+    const transcript = assistantSummaryTranscript([
+      {
+        role: 'assistant',
+        parts: [{ type: 'data-contextSummary', data: { text: '- Fait : famille Ali créée' } }],
+      },
+      { role: 'user', parts: [{ type: 'text', text: 'Et le paiement ?' }] },
+    ])
+    expect(transcript).toContain('SUMMARY OF EARLIER CONVERSATION:\n- Fait : famille Ali créée')
+    expect(transcript).toContain('ADMIN: Et le paiement ?')
   })
 })

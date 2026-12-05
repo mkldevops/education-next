@@ -3947,14 +3947,16 @@
           }
         },
         "compact": {
-          "heavy": "This conversation is getting long: the assistant may lose track or refuse it.",
+          "heavy": "Long conversation: a summary will help the assistant keep track.",
           "blocked": "This conversation is too heavy to continue.",
-          "action": "Continue in a new summarized conversation",
+          "action": "Continue with a summary",
           "working": "Summarizing…",
           "failed": "The summary failed: try again, or start a new conversation.",
           "seedQuestion": "Continuation of the conversation “{title}”",
           "seedHeading": "Summary of the previous conversation (actions not validated were not done):",
-          "untitled": "previous"
+          "untitled": "previous",
+          "dismiss": "Dismiss",
+          "marker": "Earlier conversation summarized for the assistant"
         }
       },
       "tools": {
