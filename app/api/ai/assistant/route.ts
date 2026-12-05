@@ -13,6 +13,7 @@ import { after, NextResponse } from 'next/server'
 import { AI_ASSISTANT_LIMITS, resolveAiAssistantModel } from '@/domain/ai-assistant'
 import { getSelectedPeriod } from '@/features/dashboard/period'
 import { getSchoolContext, isActiveSchoolAdmin } from '@/lib/school-context'
+import { assistantModelHistory } from '@/use-cases/ai-assistant/model-history'
 import { normalizeChatMessages } from '@/use-cases/ai-assistant/normalize-chat-messages'
 import { sanitizeImage } from '@/use-cases/ai-assistant/sanitize-image'
 import { saveConversation } from '@/use-cases/ai-assistant/save-conversation'
@@ -42,6 +43,12 @@ const REFUSAL_STATUS = {
   forbiddenFile: 415,
   unreadableImage: 422,
 } as const
+
+const SEED = {
+  question: 'Où en était-on au début de cette conversation ?',
+  heading:
+    'Résumé du début de la conversation (les actions non validées ne sont pas faites ; les outils sont à recharger) :',
+}
 
 const PAGE_PATTERN = /^\/[\w\-/]{0,200}$/
 
@@ -116,10 +123,14 @@ export async function POST(request: Request) {
       return denied(normalized.status, REFUSAL_STATUS[normalized.status])
     }
 
-    const messages = await convertToModelMessages(normalized.messages, {
-      tools,
-      ignoreIncompleteToolCalls: true,
-    })
+    // L'historique reçu s'enregistre tel quel ; le modèle n'en voit que la fenêtre allégée.
+    const messages = await convertToModelMessages(
+      assistantModelHistory(normalized.messages, SEED),
+      {
+        tools,
+        ignoreIncompleteToolCalls: true,
+      }
+    )
 
     const [period, family] = await Promise.all([
       getSelectedPeriod(context.schoolId),

@@ -3948,14 +3948,16 @@
           }
         },
         "compact": {
-          "heavy": "La conversation devient longue : l'assistant risque de perdre le fil ou de la refuser.",
+          "heavy": "Conversation longue : un résumé aidera l'assistant à garder le fil.",
           "blocked": "Cette conversation est trop chargée pour continuer.",
-          "action": "Continuer dans une nouvelle conversation résumée",
+          "action": "Continuer avec un résumé",
           "working": "Résumé en cours…",
           "failed": "Le résumé a échoué : réessayez, ou commencez une nouvelle conversation.",
           "seedQuestion": "Suite de la conversation « {title} »",
           "seedHeading": "Résumé de la conversation précédente (les actions non validées ne sont pas faites) :",
-          "untitled": "précédente"
+          "untitled": "précédente",
+          "dismiss": "Masquer",
+          "marker": "Début de la conversation résumé pour l'assistant"
         }
       },
       "tools": {

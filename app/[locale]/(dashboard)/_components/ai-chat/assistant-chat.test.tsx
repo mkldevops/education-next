@@ -3,11 +3,12 @@ import type { UIMessage } from 'ai'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const chat = { messages: [] as UIMessage[] }
+const chat = { messages: [] as UIMessage[], setMessages: vi.fn() }
 
 vi.mock('@ai-sdk/react', () => ({
   useChat: (options: { messages: UIMessage[] }) => ({
     messages: options.messages.length > 0 ? options.messages : chat.messages,
+    setMessages: chat.setMessages,
     status: 'ready',
     error: undefined,
     sendMessage: vi.fn(),
@@ -81,7 +82,9 @@ beforeEach(() => {
   chat.messages = heavyConversation()
 })
 
-const action = () => screen.getByRole('button', { name: 'chat.compact.action' })
+const action = () => screen.findByRole('button', { name: 'chat.compact.action' })
+const failAutoSummary = () =>
+  fetchMock.mockResolvedValueOnce(Response.json({ error: 'timeout' }, { status: 502 }))
 
 describe('AssistantChat compaction', () => {
   it('offers nothing on a light conversation', () => {
@@ -91,12 +94,37 @@ describe('AssistantChat compaction', () => {
     expect(screen.queryByRole('button', { name: 'chat.compact.action' })).not.toBeInTheDocument()
   })
 
+  it('summarizes the start silently and places the summary before the recent turns', async () => {
+    fetchMock.mockResolvedValue(Response.json({ summary: '- Fait : rien' }))
+    render(<AssistantChat model="m" />)
+
+    await waitFor(() => expect(chat.setMessages).toHaveBeenCalled())
+    const update = chat.setMessages.mock.calls[0][0] as (messages: UIMessage[]) => UIMessage[]
+    const updated = update(heavyConversation())
+    expect(updated[25].parts.at(-1)).toEqual({
+      type: 'data-contextSummary',
+      data: { text: '- Fait : rien' },
+    })
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).messages).toHaveLength(26)
+    expect(screen.queryByRole('button', { name: 'chat.compact.action' })).not.toBeInTheDocument()
+  })
+
+  it('lets the admin dismiss the long-conversation offer', async () => {
+    failAutoSummary()
+    render(<AssistantChat model="m" />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'chat.compact.dismiss' }))
+
+    expect(screen.queryByRole('button', { name: 'chat.compact.action' })).not.toBeInTheDocument()
+  })
+
   it('continues in a seeded conversation, carrying the family and the unanswered question', async () => {
+    failAutoSummary()
     fetchMock.mockResolvedValue(Response.json({ summary: '- Fait : rien' }))
     render(<AssistantChat model="m" />)
     fireEvent.click(screen.getByRole('button', { name: 'family:none' }))
 
-    fireEvent.click(action())
+    fireEvent.click(await action())
 
     expect(await screen.findByText(/assistant:chat.compact.seedHeading/)).toBeInTheDocument()
     expect(
@@ -104,7 +132,7 @@ describe('AssistantChat compaction', () => {
     ).toBeInTheDocument()
     expect(screen.getByLabelText('draft')).toHaveTextContent('Inscris Yusri')
     expect(screen.getByRole('button', { name: 'family:family-1' })).toBeInTheDocument()
-    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+    const body = JSON.parse(fetchMock.mock.calls[1][1].body)
     expect(body.messages).toHaveLength(30)
   })
 
@@ -112,7 +140,7 @@ describe('AssistantChat compaction', () => {
     fetchMock.mockResolvedValue(Response.json({ error: 'timeout' }, { status: 502 }))
     render(<AssistantChat model="m" />)
 
-    fireEvent.click(action())
+    fireEvent.click(await action())
 
     expect(await screen.findByText('chat.compact.failed')).toBeInTheDocument()
     expect(screen.getByText('user:Inscris Yusri')).toBeInTheDocument()
@@ -120,6 +148,7 @@ describe('AssistantChat compaction', () => {
 
   it('drops a summary that arrives after the admin started a new conversation', async () => {
     let resolve: (response: Response) => void = () => {}
+    failAutoSummary()
     fetchMock.mockImplementation(
       (_url: string, init: RequestInit) =>
         new Promise<Response>((done, fail) => {
@@ -130,13 +159,13 @@ describe('AssistantChat compaction', () => {
         })
     )
     render(<AssistantChat model="m" />)
-    fireEvent.click(action())
+    fireEvent.click(await action())
 
     chat.messages = []
     fireEvent.click(screen.getByRole('button', { name: 'new' }))
     await act(async () => resolve(Response.json({ summary: 'late' })))
 
     await waitFor(() => expect(screen.queryByText(/seedHeading/)).not.toBeInTheDocument())
-    expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true)
+    expect(fetchMock.mock.calls[1][1].signal.aborted).toBe(true)
   })
 })

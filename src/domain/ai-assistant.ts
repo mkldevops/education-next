@@ -90,29 +90,79 @@ export const AI_ASSISTANT_MAX_IMAGE_BASE64_LENGTH = Math.ceil(
   (AI_ASSISTANT_LIMITS.maxImageBytes / 3) * 4
 )
 
-/** Part de chaque borne de conversation au-delà de laquelle le résumé est proposé. */
+/** Part de chaque borne de la fenêtre au-delà de laquelle le début est résumé. */
 const HEAVY_SHARE = 0.75
+
+/**
+ * Ce que le modèle reçoit d'une longue conversation. Le client renvoie tout l'historique,
+ * qui s'enregistre tel quel ; seule la fenêtre envoyée au modèle est allégée.
+ */
+export const AI_ASSISTANT_CONTEXT = {
+  /** Derniers tours de l'administrateur rejoués avec leurs résultats d'outils complets. */
+  recentTurns: 3,
+  /** Extrait gardé d'un résultat d'outil plus ancien. */
+  staleToolExcerptChars: 400,
+  /** Historique complet accepté, résumé compris : garde-fou contre un client abusif. */
+  maxStoredMessages: 400,
+  /** Résultats d'outils de tout l'historique, avant allègement : même garde-fou. */
+  maxStoredToolChars: 2_000_000,
+} as const
+
+/** Partie posée sur le dernier message résumé : tout ce qui la précède tient dans son texte. */
+export const CONTEXT_SUMMARY_PART = 'data-contextSummary'
 
 type LoadMessage = { role: string; parts: ReadonlyArray<{ type: string }> }
 
+export function readContextSummary(part: unknown): string | null {
+  if (typeof part !== 'object' || part === null) return null
+  const candidate = part as { type?: unknown; data?: unknown }
+  if (candidate.type !== CONTEXT_SUMMARY_PART) return null
+  const data = candidate.data as { text?: unknown } | null | undefined
+  return typeof data?.text === 'string' && data.text.trim() ? data.text : null
+}
+
+/** Premier message que le modèle voit en entier : celui qui suit le dernier résumé. */
+export function contextWindowStart(messages: readonly LoadMessage[]) {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index].parts.some((part) => readContextSummary(part) !== null)) return index + 1
+  }
+  return 0
+}
+
+/** Début des `recentTurns` derniers tours de l'administrateur, au plus tôt `from`. */
+export function recentTurnsStart(messages: readonly LoadMessage[], from: number) {
+  let turns = 0
+  for (let index = messages.length - 1; index >= from; index -= 1) {
+    if (messages[index].role !== 'user') continue
+    turns += 1
+    if (turns === AI_ASSISTANT_CONTEXT.recentTurns) return index
+  }
+  return from
+}
+
 export type AssistantContextLoad = {
   heavy: boolean
-  /** Résultats d'outils rejoués proches de leur budget : seule cause de `messageTooLong` qui tient à l'historique. */
+  /** Résultats d'outils récents proches de leur budget : seule cause de `messageTooLong` qui tient à l'historique. */
   toolBudget: boolean
+  /** Message qui recevrait le résumé, s'il reste des tours plus anciens que les récents. */
+  summarizeThrough: number | null
 }
 
 /**
- * Charge d'une conversation au regard des bornes de `normalizeChatMessages`. Chaque tour
- * renvoie tout l'historique : près d'une borne, la conversation sera bientôt refusée et
- * l'assistant propose de la poursuivre dans une nouvelle, résumée.
+ * Charge de la fenêtre envoyée au modèle, au regard des bornes de `normalizeChatMessages` :
+ * les messages après le dernier résumé, dont seuls les tours récents gardent leurs
+ * résultats d'outils. Près d'une borne, le début de la fenêtre se résume.
  */
 export function assistantContextLoad(messages: readonly LoadMessage[]): AssistantContextLoad {
+  const start = contextWindowStart(messages)
+  const recent = recentTurnsStart(messages, start)
   let attachments = 0
   let toolChars = 0
-  for (const message of messages) {
+  for (const [index, message] of messages.entries()) {
+    if (index < start) continue
     for (const part of message.parts) {
       if (part.type === 'file') attachments += 1
-      else if (message.role === 'assistant' && part.type.startsWith('tool-')) {
+      else if (index >= recent && message.role === 'assistant' && part.type.startsWith('tool-')) {
         toolChars += JSON.stringify(part).length
       }
     }
@@ -120,9 +170,9 @@ export function assistantContextLoad(messages: readonly LoadMessage[]): Assistan
   const toolBudget = toolChars >= AI_ASSISTANT_LIMITS.maxToolReplayChars * HEAVY_SHARE
   const heavy =
     toolBudget ||
-    messages.length >= AI_ASSISTANT_LIMITS.maxMessages * HEAVY_SHARE ||
+    messages.length - start >= AI_ASSISTANT_LIMITS.maxMessages * HEAVY_SHARE ||
     attachments >= AI_ASSISTANT_LIMITS.maxImagesPerRequest * HEAVY_SHARE
-  return { heavy, toolBudget }
+  return { heavy, toolBudget, summarizeThrough: recent > start ? recent - 1 : null }
 }
 
 export const AI_ASSISTANT_SUMMARY_LIMITS = {
@@ -178,6 +228,8 @@ function transcriptLine(role: 'user' | 'assistant', part: unknown) {
   if (part.type === 'text' && typeof part.text === 'string' && part.text.trim()) {
     return `${who}: ${part.text.trim()}`
   }
+  const summary = readContextSummary(part)
+  if (summary !== null) return `SUMMARY OF EARLIER CONVERSATION:\n${summary.trim()}`
   if (part.type === 'file') {
     const name = typeof part.filename === 'string' ? part.filename.slice(0, 120) : 'file'
     return `${who}: [attachment ${name}, not available anymore]`

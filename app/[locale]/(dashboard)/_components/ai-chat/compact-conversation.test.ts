@@ -2,7 +2,15 @@ import type { UIMessage } from 'ai'
 import { describe, expect, it } from 'vitest'
 import { AI_ASSISTANT_LIMITS } from '@/domain/ai-assistant'
 import { normalizeChatMessages } from '@/use-cases/ai-assistant/normalize-chat-messages'
-import { compactOffer, compactRequest, compactSeed, compactTitle } from './compact-conversation'
+import {
+  autoSummaryRequest,
+  autoSummaryTarget,
+  compactOffer,
+  compactRequest,
+  compactSeed,
+  compactTitle,
+  withContextSummary,
+} from './compact-conversation'
 
 const message = (role: 'user' | 'assistant', parts: UIMessage['parts']): UIMessage => ({
   id: crypto.randomUUID(),
@@ -17,11 +25,12 @@ describe('compactOffer', () => {
     expect(compactOffer([say('user', 'Bonjour')], null)).toBeNull()
   })
 
-  it('warns near the message limit and blocks on a limit refusal', () => {
+  it('leaves a long conversation to the automatic summary, and blocks on a limit refusal', () => {
     const many = Array.from({ length: 30 }, (_, index) =>
       say(index % 2 ? 'assistant' : 'user', 'x')
     )
-    expect(compactOffer(many, null)).toBe('heavy')
+    expect(compactOffer(many, null)).toBeNull()
+    expect(compactOffer(many, null, true)).toBe('heavy')
     expect(compactOffer([say('user', 'x')], 'tooManyMessages')).toBe('blocked')
     expect(compactOffer([say('user', 'x')], 'tooManyImages')).toBe('blocked')
   })
@@ -38,6 +47,39 @@ describe('compactOffer', () => {
       },
     ])
     expect(compactOffer([say('user', 'x'), heavyTool], 'messageTooLong')).toBe('blocked')
+  })
+})
+
+describe('automatic summary', () => {
+  const many = () =>
+    Array.from({ length: 30 }, (_, index) => say(index % 2 ? 'assistant' : 'user', `m${index}`))
+
+  it('targets the last assistant message before the recent turns of a heavy conversation', () => {
+    const messages = many()
+    expect(autoSummaryTarget(messages)?.id).toBe(messages[23].id)
+    expect(autoSummaryTarget(messages.slice(0, 10))).toBeNull()
+  })
+
+  it('summarizes from the previous summary through the target', () => {
+    const messages = many()
+    const marked = withContextSummary(messages, messages[9].id, 'Résumé 1')
+    const request = autoSummaryRequest(marked, marked[23].id)
+    expect(request).toHaveLength(15)
+    expect(request[0].parts.at(-1)).toEqual({
+      type: 'data-contextSummary',
+      data: { text: 'Résumé 1' },
+    })
+  })
+
+  it('places a single summary on its message and ignores a vanished one', () => {
+    const messages = many()
+    const once = withContextSummary(messages, messages[23].id, 'A')
+    const twice = withContextSummary(once, messages[23].id, 'B')
+    expect(twice[23].parts).toEqual([
+      { type: 'text', text: 'm23' },
+      { type: 'data-contextSummary', data: { text: 'B' } },
+    ])
+    expect(withContextSummary(messages, 'gone', 'A')).toBe(messages)
   })
 })
 
