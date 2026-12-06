@@ -1,6 +1,7 @@
 import { type FamilyLink, resolveDebtorFamily } from './family-debtor'
 import { servedDays, servedDaysThrough, validateMealWeekdays } from './meal-ledger'
 import { normalizeRosterText } from './roster-import'
+import { earlierDay } from './school-date'
 
 type MealImportService = 'CANTEEN' | 'SNACK'
 
@@ -142,7 +143,7 @@ function planOpening(
   const days = servedDaysThrough(
     servedDays({
       segments: [{ weekdays, startOn: line.startOn, endOn: null }],
-      periodEnd: paidThrough < context.periodEnd ? paidThrough : context.periodEnd,
+      periodEnd: earlierDay(paidThrough, context.periodEnd),
       isClosed: context.isClosed,
     }),
     paidThrough

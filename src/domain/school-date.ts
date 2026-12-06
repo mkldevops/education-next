@@ -50,3 +50,17 @@ export function nextMonthStart(day: string): string {
   const [year, month] = day.split('-').map(Number)
   return new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10)
 }
+
+/**
+ * The earlier of two `YYYY-MM-DD` days. Such days order as text; `Math.min` would coerce them to NaN.
+ */
+export function earlierDay(a: string, b: string): string {
+  return a < b ? a : b
+}
+
+/**
+ * The later of two `YYYY-MM-DD` days. Such days order as text; `Math.max` would coerce them to NaN.
+ */
+export function laterDay(a: string, b: string): string {
+  return a > b ? a : b
+}
