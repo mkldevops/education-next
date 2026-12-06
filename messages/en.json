@@ -4023,7 +4023,25 @@
           "paid": "Already paid",
           "remaining": "Left to pay",
           "payment": "Payment",
-          "discountWithFirstInstallment": "A discount of {discount} comes on top of the first month amount: it also lowers the following installments. For an arrival during the year, the first month to pay and its amount are enough."
+          "discountWithFirstInstallment": "A discount of {discount} comes on top of the first month amount: it also lowers the following installments. For an arrival during the year, the first month to pay and its amount are enough.",
+          "class": "Class",
+          "departureUndone": "Departure of {date} undone",
+          "reinstateOnly": "Reinstated without enrollment: re-enrollment is prepared in the next step.",
+          "stillEnrolled": "Enrollment still running: nothing to re-enroll.",
+          "writeOffRestored": "Written-off {amount} restored",
+          "notResumed": "Not resumed: {items}",
+          "meals": "canteen",
+          "childcare": "childcare",
+          "attendanceStatus": "Status set",
+          "lateBy": "{status} ({minutes} min)",
+          "validatedCall": "validated call, corrected",
+          "addedToCall": "added to the call",
+          "notRecorded": "Left aside",
+          "notRecordedReason": {
+            "studentNotInClass": "student not in this class that day",
+            "noCallOnDate": "no call opened that day",
+            "callCancelled": "call cancelled"
+          }
         }
       }
     },

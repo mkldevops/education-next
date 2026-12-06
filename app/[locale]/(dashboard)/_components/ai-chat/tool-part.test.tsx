@@ -193,7 +193,7 @@ describe('ToolPart', () => {
     expect(screen.getByText(/"tool": "enroll_family"/).closest('details')).toBeNull()
   })
 
-  it('shows on the card what a return changes and what it leaves aside', () => {
+  it('summarises what a return changes and what it leaves aside, not the raw plan', () => {
     render(
       <ToolPart
         part={pending}
@@ -210,16 +210,28 @@ describe('ToolPart', () => {
               enrollments: [
                 {
                   id: 'e1',
+                  plan: { id: 'p1', name: 'Annuel' },
                   class: { id: 'c1', name: 'CP A' },
+                  period: { id: 'y1', name: '2026-2027' },
+                  endMonth: '2026-11',
                   pricing: {
                     discount: 0,
                     paid: 200,
-                    before: { totalAmount: 300, remaining: 100, writeOffAmount: null },
+                    before: { totalAmount: 300, remaining: 100, writeOffAmount: 50 },
                     after: { totalAmount: 900, remaining: 700 },
                   },
                 },
               ],
               nextStep: null,
+            },
+            {
+              id: 's2',
+              name: 'Mouhammad KARIM',
+              leftAt: null,
+              mode: 'reinstateOnly',
+              notResumed: [],
+              enrollments: [],
+              nextStep: 'preview_enroll_family',
             },
           ],
         }}
@@ -227,14 +239,18 @@ describe('ToolPart', () => {
       />
     )
 
-    const card = screen.getByText(/"tool": "reinstate_student"/)
-    expect(card.closest('details')).toBeNull()
-    expect(card).toHaveTextContent(/"notResumed": \[ "meals", "childcare" \]/)
-    expect(card).toHaveTextContent(/"before": \{ "totalAmount": 300, "remaining": 100/)
-    expect(card).toHaveTextContent(/"after": \{ "totalAmount": 900, "remaining": 700/)
+    expect(screen.getByText(/"tool": "reinstate_student"/).closest('details')).not.toBeNull()
+    expect(screen.getByText('Nahla KARIM')).toBeInTheDocument()
+    expect(screen.getByText(/departureUndone:\{"date":"2026-11-10"\}/)).toBeInTheDocument()
+    expect(screen.getByText('CP A · Annuel · 2026-2027')).toBeInTheDocument()
+    expect(screen.getByText(/300,00\s€ → 900,00\s€/)).toBeInTheDocument()
+    expect(screen.getByText(/100,00\s€ → 700,00\s€/)).toBeInTheDocument()
+    expect(screen.getByText(/writeOffRestored/)).toBeInTheDocument()
+    expect(screen.getByText(/notResumed:\{"items":"meals, childcare"\}/)).toBeInTheDocument()
+    expect(screen.getByText('reinstateOnly')).toBeInTheDocument()
   })
 
-  it('shows on the card the calls an attendance draft writes and the days it skips', () => {
+  it('summarises the calls an attendance draft writes and the days it skips, not the raw plan', () => {
     render(
       <ToolPart
         part={pending}
@@ -249,7 +265,10 @@ describe('ToolPart', () => {
               date: '2026-11-28',
               class: { id: 'c1', name: 'CP A' },
               callStatus: 'VALIDATED',
-              students: [{ id: 's1', name: 'Nahla KARIM', from: null }],
+              students: [
+                { id: 's1', name: 'Nahla KARIM', from: null },
+                { id: 's2', name: 'Mouhammad KARIM', from: 'ABSENT' },
+              ],
             },
           ],
         }}
@@ -257,11 +276,13 @@ describe('ToolPart', () => {
       />
     )
 
-    const card = screen.getByText(/"tool": "record_attendance"/)
-    expect(card.closest('details')).toBeNull()
-    expect(card).toHaveTextContent(/"where": "2026-11-21 · CP A", "reason": "noCallOnDate"/)
-    expect(card).toHaveTextContent(/"callStatus": "VALIDATED"/)
-    expect(card).toHaveTextContent(/"name": "Nahla KARIM", "from": null/)
+    expect(screen.getByText(/"tool": "record_attendance"/).closest('details')).not.toBeNull()
+    expect(screen.getByText(/2026-11-28 · CP A/)).toHaveTextContent('validatedCall')
+    expect(screen.getByText('Nahla KARIM : PRESENT (addedToCall)')).toBeInTheDocument()
+    expect(screen.getByText('Mouhammad KARIM : ABSENT → PRESENT')).toBeInTheDocument()
+    expect(
+      screen.getByText('2026-11-21 · CP A : notRecordedReason.noCallOnDate')
+    ).toBeInTheDocument()
   })
 
   it('surfaces a typed refusal returned by the tool', () => {
