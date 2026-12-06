@@ -193,6 +193,77 @@ describe('ToolPart', () => {
     expect(screen.getByText(/"tool": "enroll_family"/).closest('details')).toBeNull()
   })
 
+  it('shows on the card what a return changes and what it leaves aside', () => {
+    render(
+      <ToolPart
+        part={pending}
+        plan={{
+          tool: 'reinstate_student',
+          currency: 'EUR',
+          students: [
+            {
+              id: 's1',
+              name: 'Nahla KARIM',
+              leftAt: '2026-11-10T09:00:00.000Z',
+              mode: 'undoDeparture',
+              notResumed: ['meals', 'childcare'],
+              enrollments: [
+                {
+                  id: 'e1',
+                  class: { id: 'c1', name: 'CP A' },
+                  pricing: {
+                    discount: 0,
+                    paid: 200,
+                    before: { totalAmount: 300, remaining: 100, writeOffAmount: null },
+                    after: { totalAmount: 900, remaining: 700 },
+                  },
+                },
+              ],
+              nextStep: null,
+            },
+          ],
+        }}
+        onApproval={vi.fn()}
+      />
+    )
+
+    const card = screen.getByText(/"tool": "reinstate_student"/)
+    expect(card.closest('details')).toBeNull()
+    expect(card).toHaveTextContent(/"notResumed": \[ "meals", "childcare" \]/)
+    expect(card).toHaveTextContent(/"before": \{ "totalAmount": 300, "remaining": 100/)
+    expect(card).toHaveTextContent(/"after": \{ "totalAmount": 900, "remaining": 700/)
+  })
+
+  it('shows on the card the calls an attendance draft writes and the days it skips', () => {
+    render(
+      <ToolPart
+        part={pending}
+        plan={{
+          tool: 'record_attendance',
+          status: 'PRESENT',
+          lateMinutes: null,
+          notRecorded: [{ where: '2026-11-21 · CP A', reason: 'noCallOnDate' }],
+          calls: [
+            {
+              sessionId: 'call-1',
+              date: '2026-11-28',
+              class: { id: 'c1', name: 'CP A' },
+              callStatus: 'VALIDATED',
+              students: [{ id: 's1', name: 'Nahla KARIM', from: null }],
+            },
+          ],
+        }}
+        onApproval={vi.fn()}
+      />
+    )
+
+    const card = screen.getByText(/"tool": "record_attendance"/)
+    expect(card.closest('details')).toBeNull()
+    expect(card).toHaveTextContent(/"where": "2026-11-21 · CP A", "reason": "noCallOnDate"/)
+    expect(card).toHaveTextContent(/"callStatus": "VALIDATED"/)
+    expect(card).toHaveTextContent(/"name": "Nahla KARIM", "from": null/)
+  })
+
   it('surfaces a typed refusal returned by the tool', () => {
     render(
       <ToolPart

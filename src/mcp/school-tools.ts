@@ -11,8 +11,10 @@ import {
 import { commitClassSchedule } from '@/use-cases/mcp/commit-class-schedule'
 import { commitEnrollFamily } from '@/use-cases/mcp/commit-enroll-family'
 import { commitMergeFamilies } from '@/use-cases/mcp/commit-merge-families'
+import { commitRecordAttendance } from '@/use-cases/mcp/commit-record-attendance'
 import { commitRecordPayment } from '@/use-cases/mcp/commit-record-payment'
 import { commitRecordTeacherExpense } from '@/use-cases/mcp/commit-record-teacher-expense'
+import { commitReinstateStudent } from '@/use-cases/mcp/commit-reinstate-student'
 import { commitSplitFamily } from '@/use-cases/mcp/commit-split-family'
 import { commitUpdateEnrollment } from '@/use-cases/mcp/commit-update-enrollment'
 import { createClassPeriodFromMcp } from '@/use-cases/mcp/create-class-period'
@@ -41,18 +43,23 @@ import { createPlanFromMcp, updatePlanFromMcp } from '@/use-cases/mcp/plan-confi
 import { previewClassSchedule } from '@/use-cases/mcp/preview-class-schedule'
 import { previewEnrollFamily } from '@/use-cases/mcp/preview-enroll-family'
 import { previewMergeFamilies } from '@/use-cases/mcp/preview-merge-families'
+import { previewRecordAttendance } from '@/use-cases/mcp/preview-record-attendance'
 import { previewRecordPayment } from '@/use-cases/mcp/preview-record-payment'
 import { previewRecordTeacherExpense } from '@/use-cases/mcp/preview-record-teacher-expense'
+import { previewReinstateStudent } from '@/use-cases/mcp/preview-reinstate-student'
 import { previewSplitFamily } from '@/use-cases/mcp/preview-split-family'
 import { previewUpdateEnrollment } from '@/use-cases/mcp/preview-update-enrollment'
 import { refreshAttendanceRosterFromMcp } from '@/use-cases/mcp/refresh-attendance-roster'
 import {
   commitDraftSchema,
   MCP_ATTENDANCE_RANGE_MAX_DAYS,
+  MCP_ATTENDANCE_RECORD_MAX_DATES,
+  MCP_ATTENDANCE_RECORD_MAX_STUDENTS,
   MCP_CLASS_SCHEDULE_BATCH_MAX,
   MCP_EVENT_LIST_DEFAULT,
   MCP_EVENT_LIST_MAX,
   MCP_FAMILY_LIST_MAX,
+  MCP_REINSTATE_MAX_STUDENTS,
   MCP_STUDENT_SEARCH_MAX,
   mcpAssignTeacherSchema,
   mcpCancelPaymentsSchema,
@@ -81,8 +88,10 @@ import {
   previewClassScheduleSchema,
   previewEnrollFamilySchema,
   previewMergeFamiliesSchema,
+  previewRecordAttendanceSchema,
   previewRecordPaymentSchema,
   previewRecordTeacherExpenseSchema,
+  previewReinstateStudentSchema,
   previewSplitFamilySchema,
   previewUpdateEnrollmentSchema,
 } from '@/use-cases/mcp/schemas'
@@ -324,8 +333,9 @@ export function listSchoolTools(scope: DraftScope): SchoolTool[] {
       kind: 'write',
       run: (args) => commitClassSchedule(scope, args),
     }),
-    // Ouvrir, saisir, valider ou annuler un appel reste une action du tableau de bord ; seul
-    // l'ajout des élèves inscrits depuis l'ouverture passe aussi par ici.
+    // Ouvrir, valider ou annuler un appel reste une action du tableau de bord. Passent aussi
+    // par ici l'ajout des élèves inscrits depuis l'ouverture et la saisie des présences
+    // d'élèves nommés sur des appels déjà ouverts.
     define({
       name: 'list_attendance_calls',
       title: 'Suivi des appels',
@@ -359,6 +369,44 @@ export function listSchoolTools(scope: DraftScope): SchoolTool[] {
       annotations: IDEMPOTENT_WRITE,
       kind: 'write',
       run: (args) => refreshAttendanceRosterFromMcp(scope, args),
+    }),
+    define({
+      name: 'preview_record_attendance',
+      title: 'Préparer une saisie de présences',
+      description:
+        "Prépare la présence d'élèves nommés sur les appels déjà ouverts de leur classe, sans " +
+        'rien écrire. `studentIds` vient de `find_students` ' +
+        `(${MCP_ATTENDANCE_RECORD_MAX_STUDENTS} au plus), \`dates\` liste les jours ` +
+        `(\`2026-09-26\`, ${MCP_ATTENDANCE_RECORD_MAX_DATES} au plus), \`status\` vaut ` +
+        '`PRESENT`, `ABSENT`, `LATE` (avec `lateMinutes` facultatif) ou `NOT_RECORDED` ; ' +
+        "`classPeriodId` facultatif restreint à une classe. Chaque jour, l'élève est cherché " +
+        'dans la classe de son inscription active à cette date : un élève réintégré retrouve ' +
+        "les appels ouverts pendant son absence et y est ajouté s'il n'y figurait pas (`from` " +
+        'nul). Un appel validé se corrige (`validatedCallCorrected` : la correction est signée ' +
+        'et datée, les repas du jour sont recalés). Aucun appel n’est ouvert : un jour sans ' +
+        'appel (`noCallOnDate`), un appel annulé (`callCancelled`), un élève sans classe ce ' +
+        'jour-là (`studentNotInClass`) ou déjà au bon statut (`alreadyRecorded`) sortent en ' +
+        'avertissements. Rend un `draftId`, un `checksum` et le plan, appel par appel. ' +
+        '`blockers` : `unknownStudent` (absent, archivé ou d’une autre école), ' +
+        '`nothingToRecord`. Refus : `notConfigured`, `validationError`.',
+      inputSchema: previewRecordAttendanceSchema,
+      annotations: NON_IDEMPOTENT_WRITE,
+      kind: 'draft',
+      run: (args) => previewRecordAttendance(scope, args),
+    }),
+    define({
+      name: 'commit_record_attendance',
+      title: 'Enregistrer des présences',
+      description:
+        'Écrit les présences du plan déjà prévisualisé, dans une seule transaction, signées de ' +
+        "l'auteur (`updatedById`, `updatedAt`). Un appel annulé, validé ou rouvert depuis " +
+        "l'aperçu, ou un élève sorti de la classe, périme le plan : `staleDraft`, rien n'est " +
+        'écrit. Rejouer le même `draftId` rend le résultat enregistré. Le brouillon expire au ' +
+        "bout d'une demi-heure.",
+      inputSchema: commitDraftSchema,
+      annotations: IDEMPOTENT_COMMIT,
+      kind: 'write',
+      run: (args) => commitRecordAttendance(scope, args),
     }),
   ]
 
@@ -485,7 +533,11 @@ export function listSchoolTools(scope: DraftScope): SchoolTool[] {
       description:
         'Cherche des élèves par leur nom : chaque mot doit figurer dans le prénom ou le nom. ' +
         'Rend leur identifiant d’élève (`id`), leur `personId`, leurs familles et leurs ' +
-        `inscriptions ouvertes avec leur classe. Au plus ${MCP_STUDENT_SEARCH_MAX} résultats.`,
+        `inscriptions ouvertes avec leur classe. Au plus ${MCP_STUDENT_SEARCH_MAX} résultats. ` +
+        '`includeArchived: true` ajoute les élèves archivés (`archived: true`) avec leur date ' +
+        'de départ (`leftAt`), leur dernière classe et leurs dernières inscriptions (statut, ' +
+        '`endMonth` de clôture, formule, classe, période) : à utiliser dès qu’un élève ' +
+        'reste introuvable, avant de conclure qu’il n’existe pas.',
       inputSchema: mcpFindStudentsSchema,
       annotations: { readOnlyHint: true, openWorldHint: false },
       kind: 'read',
@@ -614,6 +666,46 @@ export function listSchoolTools(scope: DraftScope): SchoolTool[] {
       annotations: DESTRUCTIVE_WRITE,
       kind: 'write',
       run: (args) => archiveStudentFromMcp(scope, args),
+    }),
+    define({
+      name: 'preview_reinstate_student',
+      title: 'Préparer la réintégration d’élèves archivés',
+      description:
+        'Prépare le retour d’élèves archivés, sans rien écrire. `studentIds` vient de ' +
+        `\`find_students\` avec \`includeArchived: true\` (${MCP_REINSTATE_MAX_STUDENTS} au plus). ` +
+        'Retour dans la période quittée (`mode: undoDeparture`) : l’inscription que le départ ' +
+        'avait clôturée est rouverte — `ACTIVE`, sans mois de fin, total de l’année rétabli ' +
+        '(prix actuel de la formule moins la remise), abandon de reste annulé, place en classe ' +
+        'reprise depuis sa date d’origine ; `pricing` donne le total et le reste dû avant et ' +
+        'après (absent quand les paiements sont coupés). Période terminée ou aucune ' +
+        'inscription clôturée (`mode: reinstateOnly`) : l’élève redevient seulement actif et ' +
+        '`nextStep: preview_enroll_family` renvoie vers une nouvelle inscription. Repas et ' +
+        'garderie arrêtés au départ ne reprennent pas : avertissements `mealsNotResumed`, ' +
+        '`childcareNotResumed` ; aussi `writeOffCancelled`, `planArchived`. Rend un `draftId`, ' +
+        'un `checksum` et le plan. `blockers` : `notFound` (absent ou d’une autre école), ' +
+        '`alreadyActive`, `classArchived`, `classFull`, `totalBelowPaid`, ' +
+        '`discountExceedsPlan`, `startMonthOutsidePeriod`, `noPaymentSchedule`, ' +
+        '`noInstallmentDue`. Refus : `validationError`.',
+      inputSchema: previewReinstateStudentSchema,
+      annotations: NON_IDEMPOTENT_WRITE,
+      kind: 'draft',
+      run: (args) => previewReinstateStudent(scope, args),
+    }),
+    define({
+      name: 'commit_reinstate_student',
+      title: 'Réintégrer des élèves archivés',
+      description:
+        'Réintègre les élèves du plan déjà prévisualisé et rouvre leurs inscriptions, dans une ' +
+        'seule transaction ; ils rejoignent ensuite les appels encore ouverts de leur classe. ' +
+        'Les appels passés se corrigent par `preview_record_attendance`. Un élève déjà ' +
+        'réintégré, une inscription modifiée ou un total qui ne correspond plus à l’aperçu ' +
+        'périment le plan : `staleDraft`, rien n’est écrit. Autres refus : `classFull`, ' +
+        '`classNotFound`, `duplicateEnrollment`, `totalBelowPaid`. Rejouer le même `draftId` ' +
+        'rend le résultat enregistré. Le brouillon expire au bout d’une demi-heure.',
+      inputSchema: commitDraftSchema,
+      annotations: IDEMPOTENT_COMMIT,
+      kind: 'write',
+      run: (args) => commitReinstateStudent(scope, args),
     }),
     define({
       name: 'archive_class_period',
@@ -838,7 +930,9 @@ export function listSchoolTools(scope: DraftScope): SchoolTool[] {
           'retire, absent il est gardé tant que ni la formule ni le mois de début ne changent ' +
           '(sinon remis à zéro, avertissement `firstInstallmentReset`). Une arrivée en cours ' +
           "d'année se dicte par `startMonth` + `firstInstallmentAmount`, jamais par " +
-          "`discount` ni `totalAmount`. Le plan porte l'échéancier avant et après " +
+          '`discount` ni `totalAmount`. Une remise demandée sans montant reprend celle de la ' +
+          'fratrie, lue dans `get_family_payments` (`discount`) : la carte de validation ' +
+          "confirme le montant. Le plan porte l'échéancier avant et après " +
           "(`schedule.before` / `schedule.after`, mois et montant) ; l'avertissement " +
           '`discountWithFirstInstallment` signale une remise ajoutée à un premier mois réduit.',
         inputSchema: previewUpdateEnrollmentSchema,
@@ -884,8 +978,9 @@ export function listSchoolTools(scope: DraftScope): SchoolTool[] {
           '`paidAmount` donne le montant reçu sur les inscriptions ouvertes. Sans suivi, le solde ' +
           'annuel restant n’est pas un retard. Chaque inscription rend `installments` : ses ' +
           'échéances (mois, montant) et leur statut PAID, PARTIAL ou UNPAID selon le montant reçu, ' +
-          'imputé dans l’ordre des dates — c’est la liste des mois couverts. Sert aussi à ' +
-          'retrouver un paiement avant de l’annuler.',
+          'imputé dans l’ordre des dates — c’est la liste des mois couverts. Chaque inscription ' +
+          'rend aussi sa remise (`discount`) : pour une remise demandée sans montant, reprendre ' +
+          'celle d’un frère ou d’une sœur. Sert aussi à retrouver un paiement avant de l’annuler.',
         inputSchema: mcpFamilyPaymentsSchema,
         annotations: { readOnlyHint: true, openWorldHint: false },
         kind: 'read',

@@ -70,6 +70,10 @@ const archiveClassPeriodFromMcp = vi.fn()
 const archiveLevelFromMcp = vi.fn()
 const archivePlanFromMcp = vi.fn()
 const moveStudentToClassFromMcp = vi.fn()
+const previewRecordAttendance = vi.fn()
+const commitRecordAttendance = vi.fn()
+const previewReinstateStudent = vi.fn()
+const commitReinstateStudent = vi.fn()
 
 vi.mock('@modelcontextprotocol/server', () => ({ McpServer: FakeMcpServer }))
 vi.mock('@/gateways/mcp-read-gateway', () => ({ mcpReadGateway }))
@@ -101,6 +105,10 @@ vi.mock('@/use-cases/mcp/delete-resources', () => ({
   archiveLevelFromMcp,
   archivePlanFromMcp,
 }))
+vi.mock('@/use-cases/mcp/preview-record-attendance', () => ({ previewRecordAttendance }))
+vi.mock('@/use-cases/mcp/commit-record-attendance', () => ({ commitRecordAttendance }))
+vi.mock('@/use-cases/mcp/preview-reinstate-student', () => ({ previewReinstateStudent }))
+vi.mock('@/use-cases/mcp/commit-reinstate-student', () => ({ commitReinstateStudent }))
 vi.mock('@/use-cases/mcp/preview-class-schedule', () => ({ previewClassSchedule }))
 vi.mock('@/use-cases/mcp/commit-class-schedule', () => ({ commitClassSchedule }))
 vi.mock('@/use-cases/mcp/class-schedule', () => ({
@@ -180,6 +188,8 @@ describe('buildMcpServer', () => {
       'commit_class_schedule',
       'list_attendance_calls',
       'refresh_attendance_roster',
+      'preview_record_attendance',
+      'commit_record_attendance',
       'list_plans',
       'create_plan',
       'update_plan',
@@ -197,6 +207,8 @@ describe('buildMcpServer', () => {
       'get_family_deletion_impact',
       'delete_family',
       'archive_student',
+      'preview_reinstate_student',
+      'commit_reinstate_student',
       'archive_class_period',
       'archive_level',
       'archive_plan',
@@ -278,6 +290,8 @@ describe('buildMcpServer', () => {
       'commit_class_schedule',
       'list_attendance_calls',
       'refresh_attendance_roster',
+      'preview_record_attendance',
+      'commit_record_attendance',
       'list_teachers',
       'create_teacher',
       'assign_teacher_to_class',
@@ -292,6 +306,8 @@ describe('buildMcpServer', () => {
       'get_family_deletion_impact',
       'delete_family',
       'archive_student',
+      'preview_reinstate_student',
+      'commit_reinstate_student',
       'archive_class_period',
       'archive_level',
       'archive_plan',
@@ -317,6 +333,8 @@ describe('buildMcpServer', () => {
       'preview_record_teacher_expense',
       'preview_record_payment',
       'preview_update_enrollment',
+      'preview_record_attendance',
+      'preview_reinstate_student',
     ]) {
       expect(tools.get(name)?.config.annotations).toMatchObject({
         readOnlyHint: false,
@@ -336,6 +354,8 @@ describe('buildMcpServer', () => {
       'commit_record_teacher_expense',
       'commit_record_payment',
       'commit_update_enrollment',
+      'commit_record_attendance',
+      'commit_reinstate_student',
     ]) {
       expect(tools.get(name)?.config.annotations).toMatchObject({
         destructiveHint: false,

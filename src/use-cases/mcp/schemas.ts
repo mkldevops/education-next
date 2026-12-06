@@ -201,6 +201,7 @@ export const previewRecordPaymentSchema = z
 export const mcpFindStudentsSchema = z.object({
   query: z.string().trim().min(2).max(100),
   limit: z.number().int().min(1).max(MCP_STUDENT_SEARCH_MAX).optional(),
+  includeArchived: z.boolean().optional(),
 })
 
 export const mcpFamilyPaymentsSchema = z.object({ familyId: z.uuid() })
@@ -323,6 +324,23 @@ export const mcpListAttendanceCallsSchema = z.object({
 })
 
 export const mcpRefreshAttendanceRosterSchema = z.object({ sessionId: z.uuid() })
+
+export const MCP_ATTENDANCE_RECORD_MAX_DATES = 14
+export const MCP_ATTENDANCE_RECORD_MAX_STUDENTS = 30
+
+export const previewRecordAttendanceSchema = z.object({
+  studentIds: z.array(z.uuid()).min(1).max(MCP_ATTENDANCE_RECORD_MAX_STUDENTS),
+  dates: z.array(z.iso.date()).min(1).max(MCP_ATTENDANCE_RECORD_MAX_DATES),
+  status: z.enum(['PRESENT', 'ABSENT', 'LATE', 'NOT_RECORDED']),
+  lateMinutes: z.number().int().min(0).max(1440).optional(),
+  classPeriodId: z.uuid().optional(),
+})
+
+export const MCP_REINSTATE_MAX_STUDENTS = 10
+
+export const previewReinstateStudentSchema = z.object({
+  studentIds: z.array(z.uuid()).min(1).max(MCP_REINSTATE_MAX_STUDENTS),
+})
 
 export const mcpListClassScheduleSlotsSchema = z.object({ periodId: z.uuid() })
 export const mcpCreateClassScheduleSlotSchema = createClassScheduleSlotSchema.omit({

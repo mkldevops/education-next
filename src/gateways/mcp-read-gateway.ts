@@ -1,6 +1,6 @@
 import { OPEN_ENROLLMENT_STATUSES } from '@/domain/enrollment'
 import type { EventStatus } from '@/generated/prisma/client'
-import { db } from '@/lib/db'
+import { db, dbArchived } from '@/lib/db'
 import { UNPRICED_PLAN_NAME } from '@/lib/payment-config'
 
 /**
@@ -45,6 +45,21 @@ export type McpAttendanceFilter = {
   classPeriodId?: string
   from: Date
   before: Date
+}
+
+/** Mots de la recherche, chacun devant se trouver dans le prénom ou le nom. */
+function personMatching(query: string) {
+  return {
+    AND: query
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((word) => ({
+        OR: [
+          { name: { contains: word, mode: 'insensitive' as const } },
+          { lastname: { contains: word, mode: 'insensitive' as const } },
+        ],
+      })),
+  }
 }
 
 function attendanceClassScope({ periodId, classPeriodId }: McpAttendanceFilter) {
@@ -222,17 +237,7 @@ export const mcpReadGateway = {
     db.student.findMany({
       where: {
         schoolId,
-        person: {
-          AND: query
-            .split(/\s+/)
-            .filter(Boolean)
-            .map((word) => ({
-              OR: [
-                { name: { contains: word, mode: 'insensitive' as const } },
-                { lastname: { contains: word, mode: 'insensitive' as const } },
-              ],
-            })),
-        },
+        person: personMatching(query),
       },
       select: {
         id: true,
@@ -262,6 +267,112 @@ export const mcpReadGateway = {
       },
       orderBy: [{ person: { lastname: 'asc' } }, { person: { name: 'asc' } }],
       take,
+    }),
+
+  // Élèves archivés (départ) : `dbArchived` ne lève que le soft-delete, la garde tenant relit
+  // toujours le `schoolId` racine. Même projection que `findStudents`, plus la date de départ
+  // et les inscriptions que le départ a clôturées — sans aucun montant : l'outil reste exposé
+  // quand les paiements sont coupés.
+  findArchivedStudents: (schoolId: string, query: string, take: number) =>
+    dbArchived.student.findMany({
+      where: { schoolId, isActive: false, person: personMatching(query) },
+      select: {
+        id: true,
+        leftAt: true,
+        formerClassLabel: true,
+        person: {
+          select: {
+            id: true,
+            name: true,
+            lastname: true,
+            families: {
+              where: { family: { isActive: true } },
+              select: { family: { select: namedRef } },
+            },
+          },
+        },
+        enrollments: {
+          where: { isActive: true },
+          orderBy: { createdAt: 'desc' },
+          take: 3,
+          select: {
+            id: true,
+            status: true,
+            endMonth: true,
+            plan: { select: namedRef },
+            classAssignments: {
+              orderBy: { startAt: 'desc' },
+              take: 1,
+              select: {
+                classPeriod: { select: { ...namedRef, period: { select: namedRef } } },
+              },
+            },
+          },
+        },
+      },
+      orderBy: [{ person: { lastname: 'asc' } }, { person: { name: 'asc' } }],
+      take,
+    }),
+
+  // Élèves archivés désignés par leur identifiant, avec ce que le départ a pu arrêter (repas,
+  // garderie). Un identifiant actif ou d'une autre école ne rend rien.
+  findArchivedStudentsByIds: (schoolId: string, ids: string[]) =>
+    dbArchived.student.findMany({
+      where: { schoolId, id: { in: ids }, isActive: false },
+      select: {
+        id: true,
+        leftAt: true,
+        person: { select: { name: true, lastname: true } },
+        childcareSubscriptions: { select: { endMonth: true } },
+        mealAccounts: { select: { id: true }, take: 1 },
+      },
+    }),
+
+  // Élèves actifs désignés par leur identifiant : un identifiant archivé ou d'une autre école
+  // ne rend rien.
+  findStudentIdentities: (schoolId: string, ids: string[]) =>
+    db.student.findMany({
+      where: { schoolId, id: { in: ids } },
+      select: { id: true, person: { select: { name: true, lastname: true } } },
+    }),
+
+  // Affectations de classe d'inscriptions actives : de quoi dire dans quelle classe un élève
+  // figurait un jour donné (`attendanceRosterWindow`), la règle de la liste d'appel.
+  listRosterAssignments: (schoolId: string, studentIds: string[], classPeriodId?: string) =>
+    db.classAssignment.findMany({
+      where: {
+        schoolId,
+        ...(classPeriodId ? { classPeriodId } : {}),
+        enrollment: { status: 'ACTIVE', studentId: { in: studentIds } },
+      },
+      select: {
+        startAt: true,
+        endAt: true,
+        classPeriod: { select: namedRef },
+        enrollment: { select: { studentId: true } },
+      },
+    }),
+
+  // Appels de ces classes à ces jours, avec les seules présences des élèves demandés.
+  listAttendanceSessionsOn: (
+    schoolId: string,
+    classPeriodIds: string[],
+    days: Date[],
+    studentIds: string[]
+  ) =>
+    db.attendanceSession.findMany({
+      where: { schoolId, classPeriodId: { in: classPeriodIds }, occurredOn: { in: days } },
+      select: {
+        id: true,
+        classPeriodId: true,
+        occurredOn: true,
+        status: true,
+        entries: {
+          where: { studentId: { in: studentIds } },
+          select: { studentId: true, status: true, lateMinutes: true },
+        },
+      },
+      orderBy: [{ occurredOn: 'asc' }, { createdAt: 'asc' }],
     }),
 
   // Annuaire des familles : nom, enfants et leur classe, sans aucune coordonnée.

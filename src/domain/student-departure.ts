@@ -57,6 +57,27 @@ export function departureSettlement(owed: number, paid: number, remainder: Depar
 }
 
 /**
+ * Enrollments closed by a departure that a return can reopen: those whose period has not ended
+ * at `today` (school date), one per period. `closed` is read most recent first, so a period
+ * holding several keeps its latest; a period that already holds an open enrollment (`taken`)
+ * keeps none.
+ */
+export function reopenableDepartures<T extends { period: { id: string; endAt: Date } | null }>(
+  closed: readonly T[],
+  today: string,
+  taken: ReadonlySet<string> = new Set()
+): T[] {
+  const seen = new Set(taken)
+  return closed.filter(({ period }) => {
+    if (!period || period.endAt.toISOString().slice(0, 10) < today || seen.has(period.id)) {
+      return false
+    }
+    seen.add(period.id)
+    return true
+  })
+}
+
+/**
  * Last month owed by an enrollment that an archive older than `archiveStudent` left open. Such an
  * archive only set `isActive: false` and `leftAt`: the enrollment kept its status, without
  * `endMonth` nor a total cut to the departure, and would still owe the whole year. Read as of the
