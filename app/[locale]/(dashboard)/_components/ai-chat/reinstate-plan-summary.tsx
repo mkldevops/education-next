@@ -5,11 +5,12 @@ import { useFormatter, useLocale, useTranslations } from 'next-intl'
 import type { ReactNode } from 'react'
 import { z } from 'zod'
 import { DEFAULT_CURRENCY, formatCurrency } from '@/lib/decimal'
+import { UNPRICED_PLAN_NAME } from '@/lib/payment-config'
 import type { DraftPlan } from './draft-plans'
 import { dayFromIso, SummaryRows } from './summary-rows'
 
 const reinstateSchema = z.object({
-  currency: z.string().default(DEFAULT_CURRENCY),
+  currency: z.string().optional(),
   students: z.array(
     z.object({
       name: z.string(),
@@ -45,7 +46,15 @@ function ReinstateSummary({ plan }: { plan: ReinstatePlan }) {
   const t = useTranslations('dashboard.assistant.tools.summary')
   const locale = useLocale()
   const format = useFormatter()
-  const money = (amount: number) => formatCurrency(amount, locale, plan.currency)
+  const tEnrollments = useTranslations('dashboard.pages.enrollments')
+  // L'aperçu ne porte la devise que si les paiements sont actifs : sinon, aucune formule ne se nomme.
+  const paymentsEnabled = plan.currency !== undefined
+  const money = (amount: number) =>
+    formatCurrency(amount, locale, plan.currency ?? DEFAULT_CURRENCY)
+  const planLabel = (name: string) => {
+    if (!paymentsEnabled) return []
+    return [name === UNPRICED_PLAN_NAME ? tEnrollments('unpriced.badge') : name]
+  }
   const change = (from: number, to: number) =>
     from === to ? money(to) : `${money(from)} → ${money(to)}`
 
@@ -71,7 +80,11 @@ function ReinstateSummary({ plan }: { plan: ReinstatePlan }) {
             const rows: Array<[string, string]> = [
               [
                 t('class'),
-                [enrollment.class.name, enrollment.plan.name, enrollment.period.name].join(' · '),
+                [
+                  enrollment.class.name,
+                  ...planLabel(enrollment.plan.name),
+                  enrollment.period.name,
+                ].join(' · '),
               ],
             ]
             const { pricing } = enrollment

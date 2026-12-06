@@ -250,6 +250,39 @@ describe('ToolPart', () => {
     expect(screen.getByText('reinstateOnly')).toBeInTheDocument()
   })
 
+  it('never names the reserved unpriced plan on a return card', () => {
+    const student = (currency?: string) => ({
+      tool: 'reinstate_student',
+      ...(currency ? { currency } : {}),
+      students: [
+        {
+          id: 's1',
+          name: 'Nahla KARIM',
+          leftAt: null,
+          mode: 'undoDeparture',
+          notResumed: [],
+          enrollments: [
+            {
+              id: 'e1',
+              plan: { id: 'p0', name: '__unpriced__' },
+              class: { id: 'c1', name: 'CP A' },
+              period: { id: 'y1', name: '2026-2027' },
+              endMonth: null,
+            },
+          ],
+          nextStep: null,
+        },
+      ],
+    })
+
+    const { unmount } = render(<ToolPart part={pending} plan={student()} onApproval={vi.fn()} />)
+    expect(screen.getByText('CP A · 2026-2027')).toBeInTheDocument()
+    unmount()
+
+    render(<ToolPart part={pending} plan={student('EUR')} onApproval={vi.fn()} />)
+    expect(screen.getByText('CP A · unpriced.badge · 2026-2027')).toBeInTheDocument()
+  })
+
   it('summarises the calls an attendance draft writes and the days it skips, not the raw plan', () => {
     render(
       <ToolPart
