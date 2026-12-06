@@ -137,6 +137,12 @@ const build = (overrides: Partial<typeof scope> = {}) => {
   return registered
 }
 
+const handlerOf = (tools: ReturnType<typeof build>, name: string) => {
+  const tool = tools.get(name)
+  if (!tool) throw new Error(`Tool not registered: ${name}`)
+  return tool.handler
+}
+
 const payload = (result: { content: Array<{ type: 'text'; text: string }> }) =>
   JSON.parse(result.content[0].text)
 
@@ -427,11 +433,11 @@ describe('buildMcpServer', () => {
     createLevelFromMcp.mockResolvedValue({ id: 'level-1', name: 'CP' })
     createClassPeriodFromMcp.mockResolvedValue('levelNotFound')
 
-    expect(payload(await tools.get('create_level')!.handler(level))).toEqual({
+    expect(payload(await handlerOf(tools, 'create_level')(level))).toEqual({
       id: 'level-1',
       name: 'CP',
     })
-    const refused = await tools.get('create_class_period')!.handler(classPeriod)
+    const refused = await handlerOf(tools, 'create_class_period')(classPeriod)
     expect(refused.isError).toBe(true)
     expect(payload(refused)).toEqual({ error: 'levelNotFound' })
     expect(createLevelFromMcp).toHaveBeenCalledWith({ ...scope, paymentsEnabled: false }, level)
@@ -481,7 +487,7 @@ describe('buildMcpServer', () => {
         destructiveHint: true,
         openWorldHint: false,
       })
-      const result = await tools.get(name)!.handler(args)
+      const result = await handlerOf(tools, name)(args)
       expect(result.isError).not.toBe(true)
       expect(handler).toHaveBeenCalledWith(scope, args)
     }
@@ -489,7 +495,7 @@ describe('buildMcpServer', () => {
     expect(tools.get('get_family_deletion_impact')?.config.annotations).toMatchObject({
       readOnlyHint: true,
     })
-    const result = await tools.get('get_family_deletion_impact')!.handler({ id })
+    const result = await handlerOf(tools, 'get_family_deletion_impact')({ id })
     expect(result.isError).toBe(true)
     expect(payload(result)).toEqual({ error: 'notFound' })
     expect(getFamilyDeletionImpactFromMcp).toHaveBeenCalledWith(scope, { id })

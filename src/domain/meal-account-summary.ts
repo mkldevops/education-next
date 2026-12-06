@@ -8,6 +8,7 @@ import {
 } from './meal-ledger'
 import { type MealPriceEntry, priceOn } from './meal-price'
 import { segmentFrom } from './meal-schedule'
+import { laterDay } from './school-date'
 
 type Segment = {
   id: string
@@ -51,10 +52,7 @@ export function summarizeMealAccount(input: {
       ...segment,
       endOn: segment.endOn ?? segment.periodEnd,
     })),
-    periodEnd: segments.reduce(
-      (last, segment) => (segment.periodEnd > last ? segment.periodEnd : last),
-      ''
-    ),
+    periodEnd: segments.reduce((last, segment) => laterDay(segment.periodEnd, last), ''),
     isClosed: input.isClosed,
     absences,
   })

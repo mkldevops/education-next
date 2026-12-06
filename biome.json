@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.6.5/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
   "assist": {
     "actions": {
       "source": {
@@ -58,6 +58,7 @@
       "!next-env.d.ts",
       "!.claude/worktrees",
       "!.worktrees",
+      "!.vitest",
       "!graphify-out",
       "!src/generated"
     ]

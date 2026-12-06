@@ -1,5 +1,6 @@
 import { type MealAccountSummary, summarizeMealAccount } from '@/domain/meal-account-summary'
 import { isSchoolClosed } from '@/domain/school-closure'
+import { earlierDay, laterDay } from '@/domain/school-date'
 import { mealAccountGateway } from '@/gateways/meal-account-gateway'
 import type { MealService, Prisma } from '@/generated/prisma/client'
 
@@ -40,8 +41,8 @@ export async function loadMealAccountSummaries(
     segments.length > 0
       ? await accountGw.findClosures(
           schoolId,
-          segments.reduce((first, s) => (s.startOn < first ? s.startOn : first), today),
-          segments.reduce((last, s) => (s.periodEnd > last ? s.periodEnd : last), today)
+          segments.reduce((first, s) => earlierDay(s.startOn, first), today),
+          segments.reduce((last, s) => laterDay(s.periodEnd, last), today)
         )
       : []
   )
