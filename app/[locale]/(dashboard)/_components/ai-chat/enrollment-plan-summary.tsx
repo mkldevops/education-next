@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { DEFAULT_CURRENCY, formatCurrency } from '@/lib/decimal'
 import { InstallmentSchedule } from '../installment-schedule'
 import type { DraftPlan } from './draft-plans'
+import { SummaryRows as Rows } from './summary-rows'
 
 const installmentsSchema = z.array(z.object({ dueDate: z.string(), amount: z.number() }))
 
@@ -47,19 +48,6 @@ const familySchema = z.object({
 
 type UpdatePlan = z.infer<typeof updateSchema>
 type FamilyPlan = z.infer<typeof familySchema>
-
-function Rows({ rows }: { rows: Array<[string, string]> }) {
-  return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-      {rows.map(([label, value]) => (
-        <div key={label} className="contents">
-          <dt className="text-muted-foreground">{label}</dt>
-          <dd className="font-medium">{value}</dd>
-        </div>
-      ))}
-    </dl>
-  )
-}
 
 /** Une remise posée sur un premier mois réduit baisse aussi les échéances suivantes : à relire. */
 function DiscountWarning({ discount }: { discount: string }) {

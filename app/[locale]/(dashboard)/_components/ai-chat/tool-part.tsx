@@ -6,9 +6,11 @@ import { Ban, Check, CircleAlert, Loader2, ShieldQuestion, Wrench, X } from 'luc
 import dynamic from 'next/dynamic'
 import { useFormatter, useTranslations } from 'next-intl'
 import { DEFAULT_CURRENCY } from '@/lib/decimal'
+import { attendancePlanSummary } from './attendance-plan-summary'
 import type { DraftPlan } from './draft-plans'
 import { enrollmentPlanSummary } from './enrollment-plan-summary'
 import { mcpAppViewFor } from './mcp-app-views'
+import { reinstatePlanSummary } from './reinstate-plan-summary'
 
 const McpAppFrame = dynamic(() => import('./mcp-app-frame').then((m) => m.McpAppFrame), {
   ssr: false,
@@ -71,7 +73,9 @@ export function ToolPart({ part, plan, onApproval }: Props) {
   const t = useTranslations('dashboard.assistant.tools')
   const name = getToolName(part)
   const label = t.has(`names.${name}`) ? t(`names.${name}`) : name
-  const enrollmentSummary = plan ? enrollmentPlanSummary(plan) : null
+  const planSummary = plan
+    ? (enrollmentPlanSummary(plan) ?? reinstatePlanSummary(plan) ?? attendancePlanSummary(plan))
+    : null
 
   if (part.state === 'approval-requested') {
     return (
@@ -81,8 +85,8 @@ export function ToolPart({ part, plan, onApproval }: Props) {
           {t('approval.title', { tool: label })}
         </p>
         {plan?.tool === 'record_payment' ? <PaymentSummary plan={plan} /> : null}
-        {enrollmentSummary}
-        {plan && plan.tool !== 'record_payment' && !enrollmentSummary ? (
+        {planSummary}
+        {plan && plan.tool !== 'record_payment' && !planSummary ? (
           <pre className="max-h-48 overflow-auto rounded bg-surface p-2 text-xs">
             {formatDetail(plan)}
           </pre>
@@ -91,7 +95,7 @@ export function ToolPart({ part, plan, onApproval }: Props) {
           <summary className="cursor-pointer text-xs text-muted-foreground">
             {t('approval.details')}
           </summary>
-          {enrollmentSummary ? (
+          {planSummary ? (
             <pre className="mt-1 max-h-48 overflow-auto rounded bg-surface p-2 text-xs">
               {formatDetail(plan)}
             </pre>

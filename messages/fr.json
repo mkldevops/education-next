@@ -4024,7 +4024,25 @@
           "paid": "Déjà payé",
           "remaining": "Reste à payer",
           "payment": "Encaissement",
-          "discountWithFirstInstallment": "Une réduction de {discount} s'ajoute au montant du premier mois : elle baisse aussi les échéances suivantes. Pour une arrivée en cours d'année, le premier mois à payer et son montant suffisent."
+          "discountWithFirstInstallment": "Une réduction de {discount} s'ajoute au montant du premier mois : elle baisse aussi les échéances suivantes. Pour une arrivée en cours d'année, le premier mois à payer et son montant suffisent.",
+          "class": "Classe",
+          "departureUndone": "Départ du {date} annulé",
+          "reinstateOnly": "Réintégré sans inscription : la réinscription se prépare à l'étape suivante.",
+          "stillEnrolled": "Inscription toujours en cours : rien à réinscrire.",
+          "writeOffRestored": "Créance abandonnée de {amount} rétablie",
+          "notResumed": "Non repris : {items}",
+          "meals": "cantine",
+          "childcare": "garderie",
+          "attendanceStatus": "Statut posé",
+          "lateBy": "{status} ({minutes} min)",
+          "validatedCall": "appel validé, corrigé",
+          "addedToCall": "ajouté à l'appel",
+          "notRecorded": "Laissé de côté",
+          "notRecordedReason": {
+            "studentNotInClass": "élève hors de cette classe ce jour",
+            "noCallOnDate": "aucun appel ouvert ce jour",
+            "callCancelled": "appel annulé"
+          }
         }
       }
     },
