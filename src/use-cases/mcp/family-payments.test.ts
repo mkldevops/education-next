@@ -101,6 +101,7 @@ describe('familyPaymentsFromMcp', () => {
           enrollmentId: 'enr-1',
           student: 'Ali Madi',
           paidAmount: 40,
+          discount: 0,
           installments: [
             { dueDate: '2026-09-10', amount: 25, paidAmount: 25, status: 'PAID' },
             { dueDate: '2026-10-10', amount: 25, paidAmount: 15, status: 'PARTIAL' },
@@ -111,6 +112,22 @@ describe('familyPaymentsFromMcp', () => {
       ],
     })
     expect(listEnrollmentSchedules).toHaveBeenCalledWith('school-1', ['enr-1'])
+  })
+
+  it("gives each enrollment's discount, so a sibling's can be proposed", async () => {
+    findPayableByFamily.mockResolvedValue([
+      { id: 'enr-1', totalAmount: 0, discount: 100, payments: [], studentName: 'Ali Madi' },
+      { id: 'enr-2', totalAmount: 100, discount: 0, payments: [], studentName: 'Sara Madi' },
+    ])
+
+    const result = await familyPaymentsFromMcp(scope as never, { familyId })
+
+    expect(result).toMatchObject({
+      enrollments: [
+        { enrollmentId: 'enr-1', student: 'Ali Madi', totalAmount: 0, discount: 100 },
+        { enrollmentId: 'enr-2', student: 'Sara Madi', totalAmount: 100, discount: 0 },
+      ],
+    })
   })
 
   it('answers notFound for a family outside the school', async () => {

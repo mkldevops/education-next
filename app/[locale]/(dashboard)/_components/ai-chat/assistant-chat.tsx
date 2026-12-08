@@ -9,16 +9,25 @@ import {
   lastAssistantMessageIsCompleteWithApprovalResponses,
   type UIMessage,
 } from 'ai'
-import { ArrowLeft, History, Loader2, SquarePen } from 'lucide-react'
+import { ArrowLeft, History, Loader2, SquarePen, X } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { useEffect, useRef, useState } from 'react'
+import { CONTEXT_SUMMARY_PART } from '@/domain/ai-assistant'
 import { usePathname, useRouter } from '@/i18n/routing'
 import { cn } from '@/lib/utils'
 import type { AssistantBriefing } from '@/use-cases/ai-assistant/assistant-briefing'
 import { AssistantWelcome } from './assistant-welcome'
 import { chatErrorCode } from './chat-error'
 import { ChatPanel, type ChatPartRenderer } from './chat-panel'
-import { compactOffer, compactRequest, compactSeed, compactTitle } from './compact-conversation'
+import {
+  autoSummaryRequest,
+  autoSummaryTarget,
+  compactOffer,
+  compactRequest,
+  compactSeed,
+  compactTitle,
+  withContextSummary,
+} from './compact-conversation'
 import { ConversationHistory } from './conversation-history'
 import { draftIdOf, draftPlans } from './draft-plans'
 import { type ChatFamily, FamilyPicker } from './family-picker'
@@ -37,6 +46,21 @@ type Props = {
 
 /** `family` et `draft` passent d'une conversation chargée à sa suite résumée. */
 type Session = { id: string; messages: UIMessage[]; family?: ChatFamily | null; draft?: string }
+
+async function fetchSummary(history: unknown[], signal: AbortSignal) {
+  const response = await fetch('/api/ai/assistant/summary', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ messages: history }),
+    signal,
+  })
+  const body: unknown = await response.json().catch(() => null)
+  const summary =
+    response.ok && typeof body === 'object' && body !== null && 'summary' in body
+      ? body.summary
+      : null
+  return typeof summary === 'string' && summary ? summary : null
+}
 
 const newSession = (): Session => ({ id: crypto.randomUUID(), messages: [] })
 
@@ -161,21 +185,28 @@ function ChatSession({
       })
   )
 
-  const { messages, sendMessage, status, error, clearError, stop, addToolApprovalResponse } =
-    useChat({
-      id: session.id,
-      messages: session.messages,
-      transport,
-      sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
-      // Une écriture validée change les données affichées autour de la conversation.
-      onFinish: ({ message }) => {
-        const wrote = message.parts.some(
-          (part) =>
-            isToolUIPart(part) && part.state === 'output-available' && part.approval?.approved
-        )
-        if (wrote) router.refresh()
-      },
-    })
+  const {
+    messages,
+    setMessages,
+    sendMessage,
+    status,
+    error,
+    clearError,
+    stop,
+    addToolApprovalResponse,
+  } = useChat({
+    id: session.id,
+    messages: session.messages,
+    transport,
+    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
+    // Une écriture validée change les données affichées autour de la conversation.
+    onFinish: ({ message }) => {
+      const wrote = message.parts.some(
+        (part) => isToolUIPart(part) && part.state === 'output-available' && part.approval?.approved
+      )
+      if (wrote) router.refresh()
+    },
+  })
 
   const errorCode = error ? chatErrorCode(error) : null
   const chatError = errorCode
@@ -190,7 +221,11 @@ function ChatSession({
 
   const plans = draftPlans(messages)
   const renderToolPart: ChatPartRenderer = (part, key) =>
-    isToolUIPart(part) ? (
+    part.type === CONTEXT_SUMMARY_PART ? (
+      <p key={key} className="text-center text-xs text-muted-foreground">
+        {t('chat.compact.marker')}
+      </p>
+    ) : isToolUIPart(part) ? (
       <ToolPart
         key={key}
         part={part}
@@ -212,7 +247,9 @@ function ChatSession({
   }, [stopRef, stop])
 
   const [compacting, setCompacting] = useState<'idle' | 'working' | 'failed'>('idle')
-  const offer = status === 'ready' || status === 'error' ? compactOffer(messages, errorCode) : null
+  const [autoFailed, setAutoFailed] = useState(false)
+  const offer =
+    status === 'ready' || status === 'error' ? compactOffer(messages, errorCode, autoFailed) : null
 
   // Le résumé peut prendre une minute : il ne remplace la conversation que si elle est
   // toujours affichée et n'a pas bougé depuis le clic.
@@ -223,6 +260,38 @@ function ChatSession({
   }, [messages])
   useEffect(() => () => compactAbort.current?.abort(), [])
 
+  // Près d'une borne, le début de la conversation se résume en arrière-plan entre deux tours,
+  // comme le font les assistants grand public : la conversation affichée ne change pas, le
+  // modèle ne reçoit plus que le résumé et les tours récents. Le résumé se pose quand aucun
+  // tour n'est en cours ; s'il échoue, le bandeau propose une nouvelle conversation.
+  const autoAbort = useRef<AbortController | null>(null)
+  const autoTarget = useRef<string | null>(null)
+  const [pendingSummary, setPendingSummary] = useState<{ id: string; text: string } | null>(null)
+  const summaryTargetId =
+    status === 'ready' && !error ? (autoSummaryTarget(messages)?.id ?? null) : null
+  useEffect(() => () => autoAbort.current?.abort(), [])
+  useEffect(() => {
+    if (!summaryTargetId || autoTarget.current === summaryTargetId) return
+    autoTarget.current = summaryTargetId
+    autoAbort.current?.abort()
+    const controller = new AbortController()
+    autoAbort.current = controller
+    fetchSummary(autoSummaryRequest(messagesRef.current, summaryTargetId), controller.signal)
+      .then((text) => {
+        if (controller.signal.aborted) return
+        if (text) setPendingSummary({ id: summaryTargetId, text })
+        else setAutoFailed(true)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setAutoFailed(true)
+      })
+  }, [summaryTargetId])
+  useEffect(() => {
+    if (!pendingSummary || status !== 'ready') return
+    setMessages((current) => withContextSummary(current, pendingSummary.id, pendingSummary.text))
+    setPendingSummary(null)
+  }, [pendingSummary, status, setMessages])
+
   const continueSummarized = async () => {
     const controller = new AbortController()
     compactAbort.current = controller
@@ -231,22 +300,12 @@ function ChatSession({
     setCompacting('working')
     const { draft, messages: history } = compactRequest(snapshot)
     try {
-      const response = await fetch('/api/ai/assistant/summary', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ messages: history }),
-        signal: controller.signal,
-      })
-      const body: unknown = await response.json().catch(() => null)
+      const summary = await fetchSummary(history, controller.signal)
       if (stale()) {
         setCompacting('idle')
         return
       }
-      const summary =
-        response.ok && typeof body === 'object' && body !== null && 'summary' in body
-          ? body.summary
-          : null
-      if (typeof summary !== 'string' || !summary) {
+      if (!summary) {
         setCompacting('failed')
         return
       }
@@ -266,30 +325,53 @@ function ChatSession({
     }
   }
 
-  const notice = offer ? (
-    <div
-      className="flex flex-col gap-2 rounded-2xl border border-warning/30 bg-warning-subtle p-3 text-sm sm:flex-row sm:items-center sm:justify-between"
-      role="status"
-    >
-      <p>
-        {compacting === 'failed'
-          ? t('chat.compact.failed')
-          : offer === 'blocked'
-            ? t('chat.compact.blocked')
-            : t('chat.compact.heavy')}
-      </p>
-      <Button
-        type="button"
-        size="sm"
-        className="shrink-0"
-        disabled={compacting === 'working'}
-        onClick={() => void continueSummarized()}
+  const [dismissed, setDismissed] = useState(false)
+  const dismissible = offer === 'heavy' && compacting !== 'working'
+
+  const notice =
+    offer && !(dismissed && offer === 'heavy') ? (
+      <div
+        className="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning-subtle px-3 py-2 text-xs"
+        role="status"
       >
-        {compacting === 'working' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
-        {compacting === 'working' ? t('chat.compact.working') : t('chat.compact.action')}
-      </Button>
-    </div>
-  ) : null
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5">
+          <p>
+            {compacting === 'failed'
+              ? t('chat.compact.failed')
+              : offer === 'blocked'
+                ? t('chat.compact.blocked')
+                : t('chat.compact.heavy')}
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 max-w-full px-2.5 text-xs"
+            disabled={compacting === 'working'}
+            onClick={() => void continueSummarized()}
+          >
+            {compacting === 'working' ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+            ) : null}
+            <span className="truncate">
+              {compacting === 'working' ? t('chat.compact.working') : t('chat.compact.action')}
+            </span>
+          </Button>
+        </div>
+        {dismissible ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="-mr-1 h-6 w-6 shrink-0 rounded-full"
+            onClick={() => setDismissed(true)}
+            aria-label={t('chat.compact.dismiss')}
+          >
+            <X className="h-3.5 w-3.5" aria-hidden />
+          </Button>
+        ) : null}
+      </div>
+    ) : null
 
   const suggestions = t.raw('chat.suggestions') as string[]
 

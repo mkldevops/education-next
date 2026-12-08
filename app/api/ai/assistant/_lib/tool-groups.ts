@@ -24,7 +24,7 @@ export const CORE_TOOLS = [
 export const TOOL_GROUPS = {
   enrollments: {
     label:
-      'enroll a family, change, merge or split families, move, rename or archive a student, rename a family',
+      'enroll a family, change, merge or split families, move, rename, archive or reinstate a student, rename a family',
     tools: [
       'preview_enroll_family',
       'commit_enroll_family',
@@ -40,6 +40,8 @@ export const TOOL_GROUPS = {
       'update_student',
       'rename_family',
       'archive_student',
+      'preview_reinstate_student',
+      'commit_reinstate_student',
     ],
   },
   payments: {
@@ -72,7 +74,8 @@ export const TOOL_GROUPS = {
     ],
   },
   schedule: {
-    label: 'weekly class schedule, events, attendance calls (incl. adding new students to a call)',
+    label:
+      'weekly class schedule, events, attendance calls (add new students to a call, mark named students present, absent or late)',
     tools: [
       'list_class_schedule_slots',
       'create_class_schedule_slot',
@@ -87,6 +90,8 @@ export const TOOL_GROUPS = {
       'duplicate_event',
       'list_attendance_calls',
       'refresh_attendance_roster',
+      'preview_record_attendance',
+      'commit_record_attendance',
     ],
   },
   meals: {

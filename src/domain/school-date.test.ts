@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { nextMonthStart, schoolDayBounds, schoolToday } from './school-date'
+import { earlierDay, laterDay, nextMonthStart, schoolDayBounds, schoolToday } from './school-date'
 
 describe('schoolToday', () => {
   it('switches day at local midnight in Indian/Comoro (UTC+3)', () => {
@@ -35,5 +35,14 @@ describe('nextMonthStart', () => {
   it('returns the first day of the following month, across a year end', () => {
     expect(nextMonthStart('2026-11-10')).toBe('2026-12-01')
     expect(nextMonthStart('2026-12-31')).toBe('2027-01-01')
+  })
+})
+
+describe('earlierDay / laterDay', () => {
+  it('orders ISO days as calendar days, across months and years', () => {
+    expect(earlierDay('2026-11-30', '2026-12-01')).toBe('2026-11-30')
+    expect(laterDay('2026-11-30', '2026-12-01')).toBe('2026-12-01')
+    expect(laterDay('2026-12-31', '2027-01-01')).toBe('2027-01-01')
+    expect(laterDay('2026-12-05', '')).toBe('2026-12-05')
   })
 })

@@ -313,17 +313,17 @@ tracking never labels an annual balance as overdue. Typed refusals include `vali
 
 Every one of them works in the key's school. Only the last three take arguments.
 
-| Tool                                                  | Publishes                                                                                                                                                                                                                                                                                                                                                                 |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `describe_school`                                     | `id`, `name`, `slug`                                                                                                                                                                                                                                                                                                                                                      |
-| `list_levels`                                         | `id`, `name`, `nextLevels [{ id, name }]`                                                                                                                                                                                                                                                                                                                                 |
-| `list_periods`                                        | `id`, `name`, `startAt`, `endAt`                                                                                                                                                                                                                                                                                                                                          |
-| `list_class_periods`                                  | `id`, `name`, `capacity`, `level { id, name }`, `period { id, name }`, `teachers[].teacher { id, firstName, lastName }`                                                                                                                                                                                                                                                   |
-| `list_plans`                                          | `id`, `name`, `amount` (annual total, decimal string, not cents), `pricing`, `paymentSchedule`                                                                                                                                                                                                                                                                            |
-| `list_teachers`                                       | `id`, `firstName`, `lastName`                                                                                                                                                                                                                                                                                                                                             |
-| `find_students` (`query`, `limit?`)                   | `id`, `name`, `lastname`, `families[] { id, name }`, open `enrollments[]` with `plan` and `classes`                                                                                                                                                                                                                                                                       |
-| `list_families` (`offset?`, `limit?`, `overdueOnly?`) | Every family in name order: `total`, `nextOffset`, `families[] { id, name, children[] { studentId, name, lastname, enrollments[] { status, classes } }, payments? }` (`payments` only with money tools)                                                                                                                                                                   |
-| `get_family_payments` (`familyId`)                    | `family`, `remainingBalance`, `paidAmount`, `tracking` (`expectedToDate`, `overdueAmount`, `paidToDate`, `tracked`), per-enrollment balances with `student`, `paidAmount` and `installments[] { dueDate, amount, paidAmount, status: PAID \| PARTIAL \| UNPAID }`, and the 20 latest active payments with `id`, `amount`, `method`, `paidAt`, `online` (money tools only) |
+| Tool                                                    | Publishes                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `describe_school`                                       | `id`, `name`, `slug`                                                                                                                                                                                                                                                                                                                                                                  |
+| `list_levels`                                           | `id`, `name`, `nextLevels [{ id, name }]`                                                                                                                                                                                                                                                                                                                                             |
+| `list_periods`                                          | `id`, `name`, `startAt`, `endAt`                                                                                                                                                                                                                                                                                                                                                      |
+| `list_class_periods`                                    | `id`, `name`, `capacity`, `level { id, name }`, `period { id, name }`, `teachers[].teacher { id, firstName, lastName }`                                                                                                                                                                                                                                                               |
+| `list_plans`                                            | `id`, `name`, `amount` (annual total, decimal string, not cents), `pricing`, `paymentSchedule`                                                                                                                                                                                                                                                                                        |
+| `list_teachers`                                         | `id`, `firstName`, `lastName`                                                                                                                                                                                                                                                                                                                                                         |
+| `find_students` (`query`, `limit?`, `includeArchived?`) | `id`, `personId`, `name`, `lastname`, `families[] { id, name }`, open `enrollments[]` with `plan` and `classes`; with `includeArchived: true`, archived students too: `archived: true`, `leftAt`, `formerClassLabel` and their last `enrollments[] { id, status, endMonth, plan, classes, period }`                                                                                   |
+| `list_families` (`offset?`, `limit?`, `overdueOnly?`)   | Every family in name order: `total`, `nextOffset`, `families[] { id, name, children[] { studentId, name, lastname, enrollments[] { status, classes } }, payments? }` (`payments` only with money tools)                                                                                                                                                                               |
+| `get_family_payments` (`familyId`)                      | `family`, `remainingBalance`, `paidAmount`, `tracking` (`expectedToDate`, `overdueAmount`, `paidToDate`, `tracked`), per-enrollment balances with `student`, `discount`, `paidAmount` and `installments[] { dueDate, amount, paidAmount, status: PAID \| PARTIAL \| UNPAID }`, and the 20 latest active payments with `id`, `amount`, `method`, `paidAt`, `online` (money tools only) |
 
 They are the resolution layer: a label read on paper — "CE1 / 2026-2027", the name of a plan —
 becomes an identifier through these lists, before any write is attempted. That is also why the
@@ -394,6 +394,39 @@ Missing or foreign resources return `notFound`; malformed input returns `validat
 All deletion and archive tools are immediate destructive writes in the shared catalogue, so the
 dashboard assistant also requires its normal human approval. They never accept `schoolId`.
 Archival does not modify enrollment amounts or record payments.
+
+### Bringing an archived student back
+
+An archived student no longer answers `find_students`: pass `includeArchived: true` to get the
+former students of the school as well, flagged `archived: true` with their departure date and the
+enrollments the departure closed. Their `id` feeds `preview_reinstate_student { studentIds }`
+(10 at most), which writes nothing and returns one entry per student:
+
+| `mode`          | When                                                                          | What the commit does                                                                                                          |
+| --------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `undoDeparture` | the enrollment closed by the departure belongs to a period that has not ended | student active again; enrollment back to `ACTIVE`, `endMonth` and write-off cleared, year total restored, class seat reopened |
+| `reinstateOnly` | the period is over, or the departure closed no enrollment                     | student active again only; `nextStep: preview_enroll_family` when no open enrollment remains — the return is a new enrollment |
+
+With payments enabled, each reopened enrollment carries `pricing`: `discount`, `paid`, and the total
+and remaining due `before` and `after`. The restored total is the plan's current price for the
+enrollment's `startMonth` and `firstInstallmentAmount`, minus its discount: a plan repriced since
+the departure restores at the new price. A written-off remainder becomes owed again
+(`writeOffCancelled`). The enrollment comes back `ACTIVE` whatever its status before the departure.
+
+Meals and childcare stopped at the departure are **not** resumed: the preview warns
+(`mealsNotResumed`, `childcareNotResumed`) and they are subscribed again explicitly. Each student
+of the plan also lists them in `notResumed` (`meals`, `childcare`): the assistant's approval card
+shows the plan, not the warnings. Other warnings: `planArchived`. Blockers: `notFound` (unknown, or another school's student),
+`alreadyActive`, `classArchived`, `classFull`, `totalBelowPaid`, `discountExceedsPlan`,
+`startMonthOutsidePeriod`, `noPaymentSchedule`, `noInstallmentDue`.
+
+`commit_reinstate_student { draftId, checksum }` runs every student of the draft in one
+transaction, under the family payment lock, and recomputes the totals: a student reinstated, an
+enrollment changed, a total that moved or a payment recorded or cancelled since the preview is
+`staleDraft`, so the remaining due shown on the card is the one written; `classFull` and the
+pricing refusals come back as is and nothing is written. The reopened enrollments then rejoin the
+`DRAFT` calls of their class dated today or later, like any enrollment write. Past calls are
+completed with `preview_record_attendance`.
 
 ## Weekly class planning
 
@@ -504,6 +537,45 @@ on the call screen has seen them yet. Existing entries are never changed. It ret
 (unknown or another school's call), `invalidTransition` (validated or cancelled call),
 `validationError`.
 
+### Recording the attendance of named students
+
+`preview_record_attendance` / `commit_record_attendance` set one status for named students on the
+calls **already opened** for their class, on the days given. They write through the call screen's
+use case (`recordStudentAttendance`), never straight into the table.
+
+| Argument        | Shape                                                                     |
+| --------------- | ------------------------------------------------------------------------- |
+| `studentIds`    | required, from `find_students`, 30 at most; active students of the school |
+| `dates`         | required UTC days, `2026-09-26`, 14 at most                               |
+| `status`        | `PRESENT`, `ABSENT`, `LATE` or `NOT_RECORDED`                             |
+| `lateMinutes`   | optional, with `LATE` only                                                |
+| `classPeriodId` | optional, restricts to one class                                          |
+
+Each day, a student is looked up in the class of the enrollment active that day, by the call
+roster rule: assignment started that day at the latest, not ended before, enrollment `ACTIVE`. A
+student whose departure was undone therefore finds the calls opened during the absence and is
+**added** to them (`from: null` in the plan) when the list did not hold them.
+
+A `VALIDATED` call is corrected, not refused: the warning `validatedCallCorrected` names it, the
+call stays validated, each entry is signed (`updatedById`) and dated (`updatedAt`), and the day's
+meals are recomputed as on a validation — for a school running meals, a child now present on a
+validated call is billed that day's meal again, and a child now absent from every call is credited.
+
+The tool never opens, validates or cancels a call. A day without a call (`noCallOnDate`), a
+cancelled call (`callCancelled`), a student without a class that day (`studentNotInClass`) or
+already at the requested status (`alreadyRecorded`) are warnings and are left out of the plan.
+The first three are also listed in the plan's `notRecorded` (`where`, `reason`), so the approval
+card, which shows the plan and not the warnings, says which requested days are not written.
+Blockers: `unknownStudent` (unknown, archived or another school's student), `nothingToRecord`.
+Refusals: `notConfigured`, `validationError`.
+
+The commit locks each call with a write conditional on the status the preview read: a call
+validated, reopened or cancelled since, or a student who left the class, is `staleDraft` and nothing
+is written. It then locks the students' lines and compares each with the previewed `from`: a status
+entered since, a line added or removed is `staleDraft` too, so a teacher's input is never
+overwritten by a plan that did not show it. The result repeats the plan with `updatedById` and, per student, `added` and
+`updatedAt`.
+
 ## Canteen, snack and cashier receipts
 
 The shared MCP/assistant catalog exposes these tools to school administrators. They take no
@@ -577,7 +649,7 @@ difference: they show as billed and settled.
 
 ## Writing: the preview/commit pairs
 
-Seven pairs are shipped. `create_teacher` is shipped as a single write, without preview: it takes a
+Nine pairs are shipped. `create_teacher` is shipped as a single write, without preview: it takes a
 first and last name (email and phone optional) and creates the teacher with no class, as the dashboard
 form does. An active teacher of the same name, in either order, or of the same email suspends the
 creation: the tool answers `{ "created": false, "reason": "possibleDuplicate", "matches": [...] }`
@@ -594,6 +666,8 @@ homonym anyway, once the human confirms it is someone else.
 | `class_schedule`         | a whole weekly planning: every class, day, time and teacher of a period                                                          | shipped                            |
 | `create_teacher`         | a teacher sheet                                                                                                                  | shipped, single write (no preview) |
 | `record_teacher_expense` | a teacher expense note: a receipt for snacks, supplies, goods                                                                    | shipped                            |
+| `reinstate_student`      | a student who left and comes back: the departure is undone, or the student is reactivated before a new enrollment                | shipped                            |
+| `record_attendance`      | a correction on the attendance sheets: named students present, absent or late on given days                                      | shipped                            |
 
 For a family merge, `preview_merge_families` accepts `sourceId` and `targetId` and shows
 both families' members and accounts, blockers, and the `expandedFamilyAccess` warning. The

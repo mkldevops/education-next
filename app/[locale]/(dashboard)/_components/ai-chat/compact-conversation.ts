@@ -1,14 +1,20 @@
 import type { UIMessage } from 'ai'
-import { AI_ASSISTANT_LIMITS, assistantContextLoad } from '@/domain/ai-assistant'
+import {
+  AI_ASSISTANT_LIMITS,
+  assistantContextLoad,
+  CONTEXT_SUMMARY_PART,
+  contextWindowStart,
+} from '@/domain/ai-assistant'
 
 const BLOCKING_ERRORS = new Set(['tooManyMessages', 'tooManyImages'])
 
 /**
- * Quand proposer de poursuivre dans une conversation résumée : près d'une borne, ou refusée
- * par l'une d'elles. Un texte trop long n'y est pour rien, sauf si les résultats d'outils
- * rejoués sont la cause.
+ * Quand proposer de poursuivre dans une nouvelle conversation : refusée par une borne, ou
+ * près d'une borne sans résumé possible (rien d'antérieur aux tours récents, ou le résumé
+ * automatique a échoué). Un texte trop long n'y est pour rien, sauf si les résultats
+ * d'outils rejoués sont la cause.
  */
-export function compactOffer(messages: UIMessage[], errorCode: string | null) {
+export function compactOffer(messages: UIMessage[], errorCode: string | null, autoFailed = false) {
   if (messages.length === 0) return null
   const load = assistantContextLoad(messages)
   if (
@@ -17,7 +23,42 @@ export function compactOffer(messages: UIMessage[], errorCode: string | null) {
   ) {
     return 'blocked' as const
   }
-  return load.heavy ? ('heavy' as const) : null
+  if (!load.heavy) return null
+  return load.summarizeThrough === null || autoFailed ? ('heavy' as const) : null
+}
+
+/**
+ * Message qui recevra le résumé automatique : la fenêtre du modèle approche d'une borne et
+ * des tours plus anciens que les récents peuvent se résumer.
+ */
+export function autoSummaryTarget(messages: UIMessage[]) {
+  const load = assistantContextLoad(messages)
+  const target =
+    load.heavy && load.summarizeThrough !== null ? messages[load.summarizeThrough] : undefined
+  return target?.role === 'assistant' ? target : null
+}
+
+/** Ce que résume le résumé automatique : le résumé précédent et les tours qui le suivent. */
+export function autoSummaryRequest(messages: UIMessage[], throughId: string) {
+  const end = messages.findIndex((message) => message.id === throughId)
+  const start = Math.max(contextWindowStart(messages) - 1, 0)
+  return compactRequest(messages.slice(start, end + 1)).messages
+}
+
+/** Pose le résumé sur le dernier message qu'il couvre ; sans ce message, rien ne change. */
+export function withContextSummary(messages: UIMessage[], throughId: string, summary: string) {
+  if (!messages.some((message) => message.id === throughId)) return messages
+  return messages.map((message) =>
+    message.id === throughId
+      ? {
+          ...message,
+          parts: [
+            ...message.parts.filter((part) => part.type !== CONTEXT_SUMMARY_PART),
+            { type: CONTEXT_SUMMARY_PART, data: { text: summary } } as UIMessage['parts'][number],
+          ],
+        }
+      : message
+  )
 }
 
 const textOf = (message: UIMessage) =>

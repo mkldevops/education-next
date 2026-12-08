@@ -3948,14 +3948,16 @@
           }
         },
         "compact": {
-          "heavy": "La conversation devient longue : l'assistant risque de perdre le fil ou de la refuser.",
+          "heavy": "Conversation longue : un résumé aidera l'assistant à garder le fil.",
           "blocked": "Cette conversation est trop chargée pour continuer.",
-          "action": "Continuer dans une nouvelle conversation résumée",
+          "action": "Continuer avec un résumé",
           "working": "Résumé en cours…",
           "failed": "Le résumé a échoué : réessayez, ou commencez une nouvelle conversation.",
           "seedQuestion": "Suite de la conversation « {title} »",
           "seedHeading": "Résumé de la conversation précédente (les actions non validées ne sont pas faites) :",
-          "untitled": "précédente"
+          "untitled": "précédente",
+          "dismiss": "Masquer",
+          "marker": "Début de la conversation résumé pour l'assistant"
         }
       },
       "tools": {
@@ -4005,7 +4007,11 @@
           "preview_record_teacher_expense": "Aperçu de note de dépense",
           "commit_record_teacher_expense": "Enregistrer la note de dépense",
           "preview_class_schedule": "Préparer un planning complet",
-          "commit_class_schedule": "Engager un planning complet"
+          "commit_class_schedule": "Engager un planning complet",
+          "preview_record_attendance": "Aperçu de saisie de présences",
+          "commit_record_attendance": "Enregistrer les présences",
+          "preview_reinstate_student": "Aperçu de réintégration",
+          "commit_reinstate_student": "Réintégrer l'élève"
         },
         "summary": {
           "family": "Famille",
@@ -4020,7 +4026,25 @@
           "paid": "Déjà payé",
           "remaining": "Reste à payer",
           "payment": "Encaissement",
-          "discountWithFirstInstallment": "Une réduction de {discount} s'ajoute au montant du premier mois : elle baisse aussi les échéances suivantes. Pour une arrivée en cours d'année, le premier mois à payer et son montant suffisent."
+          "discountWithFirstInstallment": "Une réduction de {discount} s'ajoute au montant du premier mois : elle baisse aussi les échéances suivantes. Pour une arrivée en cours d'année, le premier mois à payer et son montant suffisent.",
+          "class": "Classe",
+          "departureUndone": "Départ du {date} annulé",
+          "reinstateOnly": "Réintégré sans inscription : la réinscription se prépare à l'étape suivante.",
+          "stillEnrolled": "Inscription toujours en cours : rien à réinscrire.",
+          "writeOffRestored": "Créance abandonnée de {amount} rétablie",
+          "notResumed": "Non repris : {items}",
+          "meals": "cantine",
+          "childcare": "garderie",
+          "attendanceStatus": "Statut posé",
+          "lateBy": "{status} ({minutes} min)",
+          "validatedCall": "appel validé, corrigé",
+          "addedToCall": "ajouté à l'appel",
+          "notRecorded": "Laissé de côté",
+          "notRecordedReason": {
+            "studentNotInClass": "élève hors de cette classe ce jour",
+            "noCallOnDate": "aucun appel ouvert ce jour",
+            "callCancelled": "appel annulé"
+          }
         }
       }
     },

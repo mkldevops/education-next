@@ -387,6 +387,67 @@ describe('normalizeChatMessages', () => {
       expect(result).toEqual({ status: 'messageTooLong' })
     })
 
+    it('only budgets the tool results of the recent turns', async () => {
+      const huge = { ...listed, output: 'x'.repeat(AI_ASSISTANT_LIMITS.maxToolReplayChars + 1) }
+      const turn = (text: string) => [
+        user([{ type: 'text', text }]),
+        assistant([{ type: 'text', text: 'ok' }]),
+      ]
+      const result = await normalizeChatMessages(
+        {
+          messages: [
+            user([{ type: 'text', text: 'a' }]),
+            assistant([huge]),
+            ...turn('b'),
+            ...turn('c'),
+            ...turn('d'),
+            user([{ type: 'text', text: 'e' }]),
+          ],
+        },
+        okSanitizer,
+        { toolNames }
+      )
+
+      expect(result.status).toBe('OK')
+    })
+
+    it('accepts a context summary and counts the window after it', async () => {
+      const before = Array.from({ length: AI_ASSISTANT_LIMITS.maxMessages }, (_, index) =>
+        index % 2 ? assistant([{ type: 'text', text: 'b' }]) : user([{ type: 'text', text: 'a' }])
+      )
+      before[before.length - 1] = assistant([
+        { type: 'text', text: 'b' },
+        { type: 'data-contextSummary', data: { text: 'Résumé' } },
+      ])
+      const result = await normalizeChatMessages(
+        { messages: [...before, user([{ type: 'text', text: 'suite' }])] },
+        okSanitizer,
+        { toolNames }
+      )
+
+      expect(result.status).toBe('OK')
+      expect(result.status === 'OK' && result.messages.at(-2)?.parts.at(-1)).toEqual({
+        type: 'data-contextSummary',
+        data: { text: 'Résumé' },
+      })
+    })
+
+    it('rejects an oversized context summary', async () => {
+      const result = await normalizeChatMessages(
+        {
+          messages: [
+            user([{ type: 'text', text: 'a' }]),
+            assistant([{ type: 'data-contextSummary', data: { text: 'r'.repeat(100_000) } }]),
+            user([{ type: 'text', text: 'b' }]),
+          ],
+        },
+        okSanitizer,
+        { toolNames }
+      )
+
+      expect(result).toEqual({ status: 'invalidRequest' })
+    })
+
     it('refuses tool parts on a route without tools', async () => {
       const result = await normalizeChatMessages(
         {

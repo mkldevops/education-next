@@ -3947,14 +3947,16 @@
           }
         },
         "compact": {
-          "heavy": "This conversation is getting long: the assistant may lose track or refuse it.",
+          "heavy": "Long conversation: a summary will help the assistant keep track.",
           "blocked": "This conversation is too heavy to continue.",
-          "action": "Continue in a new summarized conversation",
+          "action": "Continue with a summary",
           "working": "Summarizing…",
           "failed": "The summary failed: try again, or start a new conversation.",
           "seedQuestion": "Continuation of the conversation “{title}”",
           "seedHeading": "Summary of the previous conversation (actions not validated were not done):",
-          "untitled": "previous"
+          "untitled": "previous",
+          "dismiss": "Dismiss",
+          "marker": "Earlier conversation summarized for the assistant"
         }
       },
       "tools": {
@@ -4004,7 +4006,11 @@
           "preview_record_teacher_expense": "Expense note preview",
           "commit_record_teacher_expense": "Record expense note",
           "preview_class_schedule": "Prepare a full schedule",
-          "commit_class_schedule": "Commit a full schedule"
+          "commit_class_schedule": "Commit a full schedule",
+          "preview_record_attendance": "Attendance entry preview",
+          "commit_record_attendance": "Record attendance",
+          "preview_reinstate_student": "Reinstatement preview",
+          "commit_reinstate_student": "Reinstate the student"
         },
         "summary": {
           "family": "Family",
@@ -4019,7 +4025,25 @@
           "paid": "Already paid",
           "remaining": "Left to pay",
           "payment": "Payment",
-          "discountWithFirstInstallment": "A discount of {discount} comes on top of the first month amount: it also lowers the following installments. For an arrival during the year, the first month to pay and its amount are enough."
+          "discountWithFirstInstallment": "A discount of {discount} comes on top of the first month amount: it also lowers the following installments. For an arrival during the year, the first month to pay and its amount are enough.",
+          "class": "Class",
+          "departureUndone": "Departure of {date} undone",
+          "reinstateOnly": "Reinstated without enrollment: re-enrollment is prepared in the next step.",
+          "stillEnrolled": "Enrollment still running: nothing to re-enroll.",
+          "writeOffRestored": "Written-off {amount} restored",
+          "notResumed": "Not resumed: {items}",
+          "meals": "canteen",
+          "childcare": "childcare",
+          "attendanceStatus": "Status set",
+          "lateBy": "{status} ({minutes} min)",
+          "validatedCall": "validated call, corrected",
+          "addedToCall": "added to the call",
+          "notRecorded": "Left aside",
+          "notRecordedReason": {
+            "studentNotInClass": "student not in this class that day",
+            "noCallOnDate": "no call opened that day",
+            "callCancelled": "call cancelled"
+          }
         }
       }
     },

@@ -193,6 +193,131 @@ describe('ToolPart', () => {
     expect(screen.getByText(/"tool": "enroll_family"/).closest('details')).toBeNull()
   })
 
+  it('summarises what a return changes and what it leaves aside, not the raw plan', () => {
+    render(
+      <ToolPart
+        part={pending}
+        plan={{
+          tool: 'reinstate_student',
+          currency: 'EUR',
+          students: [
+            {
+              id: 's1',
+              name: 'Nahla KARIM',
+              leftAt: '2026-11-10T09:00:00.000Z',
+              mode: 'undoDeparture',
+              notResumed: ['meals', 'childcare'],
+              enrollments: [
+                {
+                  id: 'e1',
+                  plan: { id: 'p1', name: 'Annuel' },
+                  class: { id: 'c1', name: 'CP A' },
+                  period: { id: 'y1', name: '2026-2027' },
+                  endMonth: '2026-11',
+                  pricing: {
+                    discount: 0,
+                    paid: 200,
+                    before: { totalAmount: 300, remaining: 100, writeOffAmount: 50 },
+                    after: { totalAmount: 900, remaining: 700 },
+                  },
+                },
+              ],
+              nextStep: null,
+            },
+            {
+              id: 's2',
+              name: 'Mouhammad KARIM',
+              leftAt: null,
+              mode: 'reinstateOnly',
+              notResumed: [],
+              enrollments: [],
+              nextStep: 'preview_enroll_family',
+            },
+          ],
+        }}
+        onApproval={vi.fn()}
+      />
+    )
+
+    expect(screen.getByText(/"tool": "reinstate_student"/).closest('details')).not.toBeNull()
+    expect(screen.getByText('Nahla KARIM')).toBeInTheDocument()
+    expect(screen.getByText(/departureUndone:\{"date":"2026-11-10"\}/)).toBeInTheDocument()
+    expect(screen.getByText('CP A · Annuel · 2026-2027')).toBeInTheDocument()
+    expect(screen.getByText(/300,00\s€ → 900,00\s€/)).toBeInTheDocument()
+    expect(screen.getByText(/100,00\s€ → 700,00\s€/)).toBeInTheDocument()
+    expect(screen.getByText(/writeOffRestored/)).toBeInTheDocument()
+    expect(screen.getByText(/notResumed:\{"items":"meals, childcare"\}/)).toBeInTheDocument()
+    expect(screen.getByText('reinstateOnly')).toBeInTheDocument()
+  })
+
+  it('never names the reserved unpriced plan on a return card', () => {
+    const student = (currency?: string) => ({
+      tool: 'reinstate_student',
+      ...(currency ? { currency } : {}),
+      students: [
+        {
+          id: 's1',
+          name: 'Nahla KARIM',
+          leftAt: null,
+          mode: 'undoDeparture',
+          notResumed: [],
+          enrollments: [
+            {
+              id: 'e1',
+              plan: { id: 'p0', name: '__unpriced__' },
+              class: { id: 'c1', name: 'CP A' },
+              period: { id: 'y1', name: '2026-2027' },
+              endMonth: null,
+            },
+          ],
+          nextStep: null,
+        },
+      ],
+    })
+
+    const { unmount } = render(<ToolPart part={pending} plan={student()} onApproval={vi.fn()} />)
+    expect(screen.getByText('CP A · 2026-2027')).toBeInTheDocument()
+    unmount()
+
+    render(<ToolPart part={pending} plan={student('EUR')} onApproval={vi.fn()} />)
+    expect(screen.getByText('CP A · unpriced.badge · 2026-2027')).toBeInTheDocument()
+  })
+
+  it('summarises the calls an attendance draft writes and the days it skips, not the raw plan', () => {
+    render(
+      <ToolPart
+        part={pending}
+        plan={{
+          tool: 'record_attendance',
+          status: 'PRESENT',
+          lateMinutes: null,
+          notRecorded: [{ where: '2026-11-21 · CP A', reason: 'noCallOnDate' }],
+          calls: [
+            {
+              sessionId: 'call-1',
+              date: '2026-11-28',
+              class: { id: 'c1', name: 'CP A' },
+              callStatus: 'VALIDATED',
+              students: [
+                { id: 's1', name: 'Nahla KARIM', from: null },
+                { id: 's2', name: 'Mouhammad KARIM', from: 'ABSENT' },
+              ],
+            },
+          ],
+        }}
+        onApproval={vi.fn()}
+      />
+    )
+
+    expect(screen.getByText(/"tool": "record_attendance"/).closest('details')).not.toBeNull()
+    expect(screen.getByText(/2026-11-28 · CP A/)).toHaveTextContent('validatedCall')
+    expect(screen.getByText('Nahla KARIM : PRESENT (addedToCall)')).toBeInTheDocument()
+    expect(screen.getByText('Mouhammad KARIM : ABSENT → PRESENT')).toBeInTheDocument()
+    expect(
+      screen.getByText('2026-11-21 · CP A : notRecordedReason.noCallOnDate')
+    ).toBeInTheDocument()
+  })
+
   it('surfaces a typed refusal returned by the tool', () => {
     render(
       <ToolPart

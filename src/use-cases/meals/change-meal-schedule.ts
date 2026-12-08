@@ -2,7 +2,7 @@ import type { z } from 'zod'
 import { validateMealWeekdays } from '@/domain/meal-ledger'
 import { mealOwner } from '@/domain/meal-owner'
 import { planStop, segmentFrom } from '@/domain/meal-schedule'
-import { schoolToday } from '@/domain/school-date'
+import { laterDay, schoolToday } from '@/domain/school-date'
 import { configGateway } from '@/gateways/config-gateway'
 import { mealAccountGateway } from '@/gateways/meal-account-gateway'
 import { getSchoolRegionalSettings } from '@/lib/school-regional-settings'
@@ -46,7 +46,7 @@ export async function changeMealSchedule(
     const current = segmentFrom(segments, effectiveFrom)
     if (!current) return 'notSubscribed' as const
 
-    const startOn = current.startOn > effectiveFrom ? current.startOn : effectiveFrom
+    const startOn = laterDay(current.startOn, effectiveFrom)
     await accountGw.applyStop(tx, schoolId, planStop([current], startOn))
     await accountGw.createSegment(tx, schoolId, {
       accountId,

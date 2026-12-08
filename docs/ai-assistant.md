@@ -47,6 +47,18 @@ and `/dashboard/enroll-assistant` shows the chat full-width (the button is hidde
   of the current page. Say otherwise ("150 € par chèque") to change it.
 - A manual payment recorded by mistake can be undone: "annule le dernier paiement de cette famille".
   Online (Stripe) payments cannot.
+- A student who left and comes back: the assistant also searches the archived students, then
+  proposes the return on a card. Within the same period the departure is undone (enrollment, year
+  total and class seat restored — the card shows the remaining due before and after); otherwise the
+  student is reactivated and a new enrollment is proposed. Canteen, snacks and childcare are not
+  resumed: ask for them.
+- "Mets-les dans la famille de …" merges their family into that one; "même remise que sa sœur", or a
+  discount without an amount, proposes the sibling's discount on the card.
+- "Marque-les présents aujourd'hui et samedi dernier" sets the attendance of named students on the
+  calls already opened those days, validated ones included (the correction is signed and dated, and
+  the day's meals are recomputed). It does not open a call: a day without one is reported.
+- A request with several linked steps (find, reinstate, family, discount, attendance) is handled in
+  a row: one card per write, no question in between.
 - Attachments: photos (PNG, JPEG, WebP) and PDF files, up to 4 per message and 8 per conversation,
   6 MiB each. Add them with the paperclip, by pasting from the clipboard (a screenshot becomes
   `capture-<time>.png`) or by dropping them on the panel. The panel states, before the first send,
