@@ -1,4 +1,4 @@
-import { APICallError } from 'ai'
+import { APICallError, InvalidToolInputError, NoSuchToolError } from 'ai'
 
 export type ProviderErrorCode =
   | 'invalidKey'
@@ -31,4 +31,17 @@ export function toProviderErrorCode(error: unknown): ProviderErrorCode {
   }
 
   return 'providerError'
+}
+
+/**
+ * Texte d'erreur écrit dans le flux et enregistré avec la conversation.
+ *
+ * Un appel d'outil mal formé est une faute du modèle, pas une panne du fournisseur : le
+ * nommer ainsi évite qu'au tour suivant le modèle relise `providerError` et annonce une
+ * panne à l'administrateur au lieu de corriger ses arguments.
+ */
+export function toStreamErrorText(error: unknown): string {
+  if (InvalidToolInputError.isInstance(error)) return 'invalidToolInput'
+  if (NoSuchToolError.isInstance(error)) return 'unknownTool'
+  return toProviderErrorCode(error)
 }
