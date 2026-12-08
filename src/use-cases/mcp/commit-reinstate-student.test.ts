@@ -30,7 +30,7 @@ const resolved = {
   students: [
     {
       id: 'student-2',
-      name: 'Mouhammad KARIM',
+      name: 'Hugo DURAND',
       leftAt: null,
       mode: 'reinstateOnly',
       enrollments: [],
@@ -38,7 +38,7 @@ const resolved = {
     },
     {
       id: 'student-1',
-      name: 'Nahla KARIM',
+      name: 'Emma DURAND',
       leftAt: '2026-11-10T09:00:00.000Z',
       mode: 'undoDeparture',
       enrollments: [
@@ -112,7 +112,7 @@ describe('commitReinstateStudent', () => {
       students: [
         {
           id: 'student-1',
-          name: 'Nahla KARIM',
+          name: 'Emma DURAND',
           mode: 'undoDeparture',
           enrollments: [
             {
@@ -126,7 +126,7 @@ describe('commitReinstateStudent', () => {
         },
         {
           id: 'student-2',
-          name: 'Mouhammad KARIM',
+          name: 'Hugo DURAND',
           mode: 'reinstateOnly',
           enrollments: [],
           nextStep: 'preview_enroll_family',

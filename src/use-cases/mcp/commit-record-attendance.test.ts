@@ -43,8 +43,8 @@ const resolved = {
       class: { id: 'class-1', name: 'CP A' },
       callStatus: 'VALIDATED',
       students: [
-        { id: 'student-1', name: 'Nahla KARIM', from: 'ABSENT' },
-        { id: 'student-2', name: 'Mouhammad KARIM', from: null },
+        { id: 'student-1', name: 'Emma DURAND', from: 'ABSENT' },
+        { id: 'student-2', name: 'Hugo DURAND', from: null },
       ],
     },
     {
@@ -52,7 +52,7 @@ const resolved = {
       date: '2026-11-28',
       class: { id: 'class-1', name: 'CP A' },
       callStatus: 'DRAFT',
-      students: [{ id: 'student-1', name: 'Nahla KARIM', from: 'NOT_RECORDED' }],
+      students: [{ id: 'student-1', name: 'Emma DURAND', from: 'NOT_RECORDED' }],
     },
   ],
 }
@@ -61,7 +61,7 @@ const input = { draftId: '33333333-3333-4333-8333-333333333333', checksum: 'abcd
 
 function rosterRow(studentId: string, name: string, isActive = true) {
   return {
-    enrollment: { studentId, student: { isActive, person: { name, lastname: 'KARIM' } } },
+    enrollment: { studentId, student: { isActive, person: { name, lastname: 'DURAND' } } },
   }
 }
 
@@ -94,8 +94,8 @@ beforeEach(() => {
   tx.attendanceSession.updateMany.mockResolvedValue({ count: 1 })
   currentEntries(asPreviewed)
   tx.classAssignment.findMany.mockResolvedValue([
-    rosterRow('student-1', 'Nahla'),
-    rosterRow('student-2', 'Mouhammad'),
+    rosterRow('student-1', 'Emma'),
+    rosterRow('student-2', 'Hugo'),
   ])
   tx.attendanceEntry.updateMany.mockImplementation(({ where }) =>
     Promise.resolve({ count: where.studentId === 'student-2' ? 0 : 1 })
@@ -138,7 +138,7 @@ describe('commitRecordAttendance', () => {
         schoolId: 'school-1',
         attendanceSessionId: 'call-1',
         studentId: 'student-2',
-        studentName: 'KARIM Mouhammad',
+        studentName: 'DURAND Hugo',
         status: 'PRESENT',
         updatedById: 'user-1',
       }),
@@ -197,8 +197,8 @@ describe('commitRecordAttendance', () => {
 
   it('refuses a student archived or moved out of the class since the preview', async () => {
     tx.classAssignment.findMany.mockResolvedValue([
-      rosterRow('student-1', 'Nahla', false),
-      rosterRow('student-2', 'Mouhammad'),
+      rosterRow('student-1', 'Emma', false),
+      rosterRow('student-2', 'Hugo'),
     ])
 
     expect(await commitRecordAttendance(scope, input, { syncMeals })).toBe('staleDraft')

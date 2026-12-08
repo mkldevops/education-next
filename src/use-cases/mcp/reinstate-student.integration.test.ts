@@ -152,7 +152,7 @@ describe.skipIf(!databaseUrl)('reinstating an archived student through the MCP t
   ) {
     const { schoolId } = scope
     const familyId = options.familyId ?? (await seedFamily(`Famille ${name}`))
-    const person = await raw.person.create({ data: { schoolId, name, lastname: 'KARIM' } })
+    const person = await raw.person.create({ data: { schoolId, name, lastname: 'DURAND' } })
     await raw.familyPerson.create({
       data: { schoolId, familyId, personId: person.id, relationType: 'OTHER' },
     })
@@ -261,7 +261,7 @@ describe.skipIf(!databaseUrl)('reinstating an archived student through the MCP t
         schoolId,
         attendanceSessionId: session.id,
         studentId,
-        studentName: 'KARIM Karima',
+        studentName: 'DURAND Lina',
         status: 'ABSENT' as const,
         updatedById: userId,
       })),
@@ -509,7 +509,7 @@ describe.skipIf(!databaseUrl)('reinstating an archived student through the MCP t
         schoolId,
         attendanceSessionId: callId,
         studentId: missing.studentId,
-        studentName: 'KARIM Oublie',
+        studentName: 'DURAND Oublie',
         status: 'ABSENT',
         updatedById: userId,
       },
@@ -533,14 +533,14 @@ describe.skipIf(!databaseUrl)('reinstating an archived student through the MCP t
 
   it('replays the request: find, reinstate, gather the family, discount, attendance', async () => {
     const { schoolId, userId } = scope
-    const karimaFamilyId = await seedFamily('Famille de Karima')
-    const karima = await seedStudent('Karima', {
-      familyId: karimaFamilyId,
+    const linaFamilyId = await seedFamily('Famille de Lina')
+    const lina = await seedStudent('Lina', {
+      familyId: linaFamilyId,
       pricing: { discount: 1000, totalAmount: 0 },
     })
     const formerFamilyId = await seedFamily('Famille partie')
-    const nahla = await seedStudent('Nahla', { familyId: formerFamilyId })
-    const mouhammad = await seedStudent('Mouhammad', { familyId: formerFamilyId })
+    const nahla = await seedStudent('Emma', { familyId: formerFamilyId })
+    const mouhammad = await seedStudent('Hugo', { familyId: formerFamilyId })
     for (const seed of [nahla, mouhammad]) {
       await archiveStudent(
         { schoolId, studentId: seed.studentId, endMonth: LEFT_MONTH },
@@ -550,16 +550,16 @@ describe.skipIf(!databaseUrl)('reinstating an archived student through the MCP t
     }
     const saturdays = [dayAt(-14), dayAt(-7)]
     const pastCalls = [
-      await openCall(saturdays[0], 'VALIDATED', [karima.studentId]),
-      await openCall(saturdays[1], 'VALIDATED', [karima.studentId]),
+      await openCall(saturdays[0], 'VALIDATED', [lina.studentId]),
+      await openCall(saturdays[1], 'VALIDATED', [lina.studentId]),
     ]
-    const todayCall = await openCall(today, 'DRAFT', [karima.studentId])
+    const todayCall = await openCall(today, 'DRAFT', [lina.studentId])
 
-    // 1. Retrouver : la recherche par défaut ne voit que Karima.
-    const active = await findStudentsFromMcp(scope, { query: 'Nahla' })
+    // 1. Retrouver : la recherche par défaut ne voit que Lina.
+    const active = await findStudentsFromMcp(scope, { query: 'Emma' })
     expect(active).toEqual([])
     const archived = []
-    for (const query of ['Nahla Karim', 'Mouhammad Karim']) {
+    for (const query of ['Emma Durand', 'Hugo Durand']) {
       const found = await findStudentsFromMcp(scope, { query, includeArchived: true })
       if (typeof found === 'string') throw new Error(found)
       archived.push(...found.filter((student) => student.archived))
@@ -577,15 +577,15 @@ describe.skipIf(!databaseUrl)('reinstating an archived student through the MCP t
       students: [{ mode: 'undoDeparture' }, { mode: 'undoDeparture' }],
     })
 
-    // 3. Réunir : leur famille rejoint celle de Karima.
+    // 3. Réunir : leur famille rejoint celle de Lina.
     const merge = await confirmed(
-      await previewMergeFamilies(scope, { sourceId: formerFamilyId, targetId: karimaFamilyId })
+      await previewMergeFamilies(scope, { sourceId: formerFamilyId, targetId: linaFamilyId })
     )
     expect(await commitMergeFamilies(scope, merge.confirmation)).toMatchObject({ merged: true })
 
     // 4. Remise : celle de la sœur, lue sur son inscription.
     const sibling = await raw.enrollment.findUniqueOrThrow({
-      where: { id_schoolId: { id: karima.enrollmentId, schoolId } },
+      where: { id_schoolId: { id: lina.enrollmentId, schoolId } },
     })
     for (const seed of [nahla, mouhammad]) {
       const update = await confirmed(
@@ -599,7 +599,7 @@ describe.skipIf(!databaseUrl)('reinstating an archived student through the MCP t
     }
 
     // 5. Présences : aujourd'hui et les deux samedis précédents, appels validés compris.
-    const studentIds = [karima.studentId, nahla.studentId, mouhammad.studentId]
+    const studentIds = [lina.studentId, nahla.studentId, mouhammad.studentId]
     const attendance = await confirmed(
       await previewRecordAttendance(scope, {
         studentIds,
@@ -634,11 +634,11 @@ describe.skipIf(!databaseUrl)('reinstating an archived student through the MCP t
       entries
         .filter((entry) => entry.studentId === nahla.studentId)
         .map((entry) => entry.studentName)
-    ).toEqual(['KARIM Nahla', 'KARIM Nahla', 'KARIM Nahla'])
+    ).toEqual(['DURAND Emma', 'DURAND Emma', 'DURAND Emma'])
     const sessions = await raw.attendanceSession.findMany({
       where: { schoolId, id: { in: pastCalls } },
     })
     expect(sessions.map((session) => session.status)).toEqual(['VALIDATED', 'VALIDATED'])
-    expect(await raw.familyPerson.count({ where: { schoolId, familyId: karimaFamilyId } })).toBe(3)
+    expect(await raw.familyPerson.count({ where: { schoolId, familyId: linaFamilyId } })).toBe(3)
   }, 60_000)
 })
