@@ -47,5 +47,7 @@ export const updateStudentSchema = z
   .object({
     schoolId: z.string().min(1),
     id: z.string().uuid(),
+    name: personInputSchema.shape.name.optional(),
+    lastname: personInputSchema.shape.lastname.optional(),
   })
-  .merge(studentInputSchema.partial())
+  .merge(studentInputSchema.partial().extend({ snackAuthorization: z.boolean().optional() }))

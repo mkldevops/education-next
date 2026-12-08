@@ -52,7 +52,11 @@ export function StudentActionsMenu({ student, canEnroll, canArchive, onEnroll }:
         style={anchor}
         className={`fixed z-40 flex w-56 flex-col gap-1 rounded border border-alabaster-700 bg-white p-1 text-left shadow-lg [&_button]:w-full [&_button]:justify-start [&_button]:border-0 [&_button]:shadow-none ${open ? '' : 'hidden'}`}
       >
-        <EditStudentDialog student={student} triggerRole="menuitem" restoreFocusRef={triggerRef} />
+        <EditStudentDialog
+          student={{ ...student, name: student.person.name, lastname: student.person.lastname }}
+          triggerRole="menuitem"
+          restoreFocusRef={triggerRef}
+        />
         {canEnroll && (
           <button
             type="button"

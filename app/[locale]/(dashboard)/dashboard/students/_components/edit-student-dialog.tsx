@@ -19,6 +19,8 @@ import { updateStudentAction } from '../../../_lib/student-actions'
 interface EditStudentDialogProps {
   student: {
     id: string
+    name: string
+    lastname: string
     birthday: Date | string | null
     birthplace: string | null
     allergies: string | null
@@ -58,6 +60,8 @@ function EditStudentForm({ student }: EditStudentDialogProps) {
 
   const handleSubmit = onSubmit((formData) =>
     updateStudentAction(student.id, {
+      name: formData.get('name') as string,
+      lastname: formData.get('lastname') as string,
       birthday: formData.get('birthday') ? new Date(formData.get('birthday') as string) : null,
       birthplace: (formData.get('birthplace') as string) || undefined,
       allergies: (formData.get('allergies') as string) || undefined,
@@ -70,6 +74,30 @@ function EditStudentForm({ student }: EditStudentDialogProps) {
     <form onSubmit={handleSubmit}>
       <DialogBody>
         <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="edit-name">{tCreate('firstname')}</Label>
+              <Input
+                id="edit-name"
+                name="name"
+                defaultValue={student.name}
+                required
+                maxLength={250}
+                disabled={isPending}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="edit-lastname">{tCreate('lastname')}</Label>
+              <Input
+                id="edit-lastname"
+                name="lastname"
+                defaultValue={student.lastname}
+                required
+                maxLength={250}
+                disabled={isPending}
+              />
+            </div>
+          </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="edit-birthday">{tCreate('birthday')}</Label>

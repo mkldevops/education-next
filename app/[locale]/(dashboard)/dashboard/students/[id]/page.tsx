@@ -258,6 +258,8 @@ export default async function StudentDetailPage({ params }: Props) {
               <EditStudentDialog
                 student={{
                   id: student.id,
+                  name: student.person.name,
+                  lastname: student.person.lastname,
                   birthday: student.birthday,
                   birthplace: student.birthplace,
                   allergies: student.allergies,

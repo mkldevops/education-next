@@ -161,4 +161,37 @@ describe('updateStudent', () => {
     expect(gateway.updatedData).not.toHaveProperty('id')
     expect(gateway.updatedData).not.toHaveProperty('schoolId')
   })
+
+  it('renames the student through its person without touching other fields', async () => {
+    // GIVEN
+    const input = {
+      schoolId: 'school-1',
+      id: '123e4567-e89b-12d3-a456-426614174000',
+      name: ' Karima Zakiat ',
+      lastname: 'Karim',
+    }
+
+    // WHEN
+    await updateStudent(input, gateway as unknown as Gateway)
+
+    // THEN
+    expect(gateway.updatedData).toEqual({
+      person: { update: { name: 'Karima Zakiat', lastname: 'Karim' } },
+    })
+  })
+
+  it('rejects a blank last name', async () => {
+    // GIVEN
+    const input = {
+      schoolId: 'school-1',
+      id: '123e4567-e89b-12d3-a456-426614174000',
+      lastname: '   ',
+    }
+
+    // WHEN
+    const result = await updateStudent(input, gateway as unknown as Gateway)
+
+    // THEN
+    expect(result).toBe('validationError')
+  })
 })

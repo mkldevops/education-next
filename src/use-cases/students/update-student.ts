@@ -17,8 +17,15 @@ export async function updateStudent(input: Input, studentGw = studentGateway) {
     if (birthdayCheck !== 'OK') return birthdayCheck
   }
 
-  const { schoolId, id, ...updateData } = parsed.data
-  const updated = await studentGw.update(schoolId, id, updateData)
+  const { schoolId, id, name, lastname, ...studentData } = parsed.data
+  const person = {
+    ...(name !== undefined && { name }),
+    ...(lastname !== undefined && { lastname }),
+  }
+  const updated = await studentGw.update(schoolId, id, {
+    ...studentData,
+    ...(Object.keys(person).length > 0 && { person: { update: person } }),
+  })
 
   return updated
 }
