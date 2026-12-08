@@ -46,6 +46,7 @@ import { previewRecordTeacherExpense } from '@/use-cases/mcp/preview-record-teac
 import { previewSplitFamily } from '@/use-cases/mcp/preview-split-family'
 import { previewUpdateEnrollment } from '@/use-cases/mcp/preview-update-enrollment'
 import { refreshAttendanceRosterFromMcp } from '@/use-cases/mcp/refresh-attendance-roster'
+import { renameFamilyFromMcp } from '@/use-cases/mcp/rename-family'
 import {
   commitDraftSchema,
   MCP_ATTENDANCE_RANGE_MAX_DAYS,
@@ -74,10 +75,12 @@ import {
   mcpListFamiliesSchema,
   mcpMoveStudentToClassSchema,
   mcpRefreshAttendanceRosterSchema,
+  mcpRenameFamilySchema,
   mcpResourceIdSchema,
   mcpUpdateClassScheduleSlotSchema,
   mcpUpdateEventSchema,
   mcpUpdatePlanSchema,
+  mcpUpdateStudentSchema,
   previewClassScheduleSchema,
   previewEnrollFamilySchema,
   previewMergeFamiliesSchema,
@@ -87,6 +90,7 @@ import {
   previewUpdateEnrollmentSchema,
 } from '@/use-cases/mcp/schemas'
 import { updateEventFromMcp } from '@/use-cases/mcp/update-event'
+import { updateStudentFromMcp } from '@/use-cases/mcp/update-student'
 import { OVERDUE_VIEW_URI } from './apps/overdue-view'
 import { listChildcareTools } from './childcare-tools'
 import { listMealTools } from './meal-tools'
@@ -601,6 +605,32 @@ export function listSchoolTools(scope: DraftScope): SchoolTool[] {
       annotations: DESTRUCTIVE_WRITE,
       kind: 'write',
       run: (args) => deleteFamilyFromMcp(scope, args),
+    }),
+    define({
+      name: 'update_student',
+      title: 'Corriger le prénom ou le nom d’un élève',
+      description:
+        'Corrige le prénom (`name`) et/ou le nom de famille (`lastname`) d’un élève désigné ' +
+        'par son `id` lu dans `find_students` ; un champ omis reste inchangé. Un deuxième ' +
+        'prénom va dans `name`, un nom composé entier dans `lastname` (ex. `name: "Karima ' +
+        'Zakiat"`, `lastname: "Karim"`). Le nom de la famille ne change pas. Refus : ' +
+        '`notFound`, `validationError`. Rend `id` et les champs modifiés.',
+      inputSchema: mcpUpdateStudentSchema,
+      annotations: IDEMPOTENT_OVERWRITE,
+      kind: 'write',
+      run: (args) => updateStudentFromMcp(scope, args),
+    }),
+    define({
+      name: 'rename_family',
+      title: 'Renommer une famille',
+      description:
+        'Remplace le nom d’une famille (`id` lu dans `find_students` ou `list_families`), par ' +
+        'exemple pour l’aligner sur le nom corrigé de ses enfants. Les membres et leurs noms ' +
+        'ne changent pas. Refus : `notFound`, `validationError`. Rend `{ id, name }`.',
+      inputSchema: mcpRenameFamilySchema,
+      annotations: IDEMPOTENT_OVERWRITE,
+      kind: 'write',
+      run: (args) => renameFamilyFromMcp(scope, args),
     }),
     define({
       name: 'archive_student',

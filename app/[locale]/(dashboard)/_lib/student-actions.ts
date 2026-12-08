@@ -72,6 +72,7 @@ export async function updateStudentAction(
   const result = await updateStudent({ ...data, id, schoolId })
   if (typeof result === 'string') return result
   revalidatePath('/dashboard/students')
+  revalidatePath('/dashboard/families')
   return result
 }
 

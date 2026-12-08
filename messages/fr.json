@@ -3983,6 +3983,8 @@
           "list_plans": "Formules tarifaires",
           "list_teachers": "Enseignants",
           "find_students": "Chercher un élève",
+          "update_student": "Corriger le nom d’un élève",
+          "rename_family": "Renommer une famille",
           "preview_merge_families": "Aperçu de fusion de familles",
           "commit_merge_families": "Fusionner les familles",
           "preview_enroll_family": "Aperçu d'inscription",

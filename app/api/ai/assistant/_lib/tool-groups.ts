@@ -23,7 +23,8 @@ export const CORE_TOOLS = [
 /** Un aperçu et son `commit_*` restent dans le même groupe : le commit forcé doit être actif. */
 export const TOOL_GROUPS = {
   enrollments: {
-    label: 'enroll a family, change, merge or split families, move or archive a student',
+    label:
+      'enroll a family, change, merge or split families, move, rename or archive a student, rename a family',
     tools: [
       'preview_enroll_family',
       'commit_enroll_family',
@@ -36,6 +37,8 @@ export const TOOL_GROUPS = {
       'get_family_deletion_impact',
       'delete_family',
       'move_student_to_class',
+      'update_student',
+      'rename_family',
       'archive_student',
     ],
   },

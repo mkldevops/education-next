@@ -395,6 +395,22 @@ export const mcpAssignTeacherSchema = z.object({
   teacherId: z.string().uuid(),
 })
 
+export const mcpUpdateStudentSchema = z
+  .object({
+    id: z.uuid(),
+    name: z.string().trim().min(1).max(250).optional(),
+    lastname: z.string().trim().min(1).max(250).optional(),
+  })
+  .refine((data) => data.name !== undefined || data.lastname !== undefined, {
+    message: 'name or lastname',
+    path: ['name'],
+  })
+
+export const mcpRenameFamilySchema = z.object({
+  id: z.uuid(),
+  name: z.string().trim().min(1).max(50),
+})
+
 export const mcpMoveStudentToClassSchema = z
   .object({
     enrollmentId: z.uuid().optional(),
