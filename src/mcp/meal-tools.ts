@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { DraftScope } from '@/use-cases/mcp/draft-scope'
+import { cashDaySchema, getCashDayFromMcp } from '@/use-cases/mcp/get-cash-day'
 import {
   familyReceiptsSchema,
   getMealSettingsFromMcp,
@@ -93,6 +94,14 @@ export function listMealTools(scope: DraftScope): SchoolTool[] {
       familyReceiptsSchema,
       read,
       (args) => listFamilyReceiptsFromMcp(scope, args)
+    ),
+    tool(
+      'get_cash_day',
+      'Caisse d’un jour',
+      'Journal de caisse d’un jour local de l’école (day YYYY-MM-DD, défaut aujourd’hui), comme l’écran « caisse du jour » : reçus émis (numéro, payeur, total, mode, heure), reçus annulés ce jour-là, totaux issued/cancelled/net par mode (byMethod) et par poste (byLine : CANTEEN, SNACK, CHILDCARE, TUITION). unreceiptedTuition : paiements d’écolage sans reçu du jour, inclus dans les totaux seulement si includedInTotals. Le jour est celui de la saisie, pas la date de versement : un paiement antidaté apparaît le jour où il a été saisi. Pour « qu’ai-je encaissé tel jour », un appel par jour plutôt que list_family_receipts famille par famille. Refus validationError, futureDay.',
+      cashDaySchema,
+      read,
+      (args) => getCashDayFromMcp(scope, args)
     ),
     tool(
       'set_meal_service_setting',

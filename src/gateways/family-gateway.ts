@@ -1,4 +1,5 @@
 import { OPEN_ENROLLMENT_STATUSES } from '@/domain/enrollment'
+import { containsFolded } from '@/domain/name-search'
 import { lockActiveFamily } from '@/gateways/family-mutation-lock'
 import type { Prisma, PrismaClient } from '@/generated/prisma/client'
 import { db, dbArchived } from '@/lib/db'
@@ -337,13 +338,15 @@ export const familyGateway = {
       orderBy: { name: 'asc' },
     }),
 
-  searchByName: (schoolId: string, name: string) =>
-    db.family.findMany({
-      where: { schoolId, name: { contains: name, mode: 'insensitive' } },
+  /** Familles dont le nom contient `name`, accents et casse ignorés (« said » trouve « SAÏD »). */
+  searchByName: async (schoolId: string, name: string) => {
+    const families = await db.family.findMany({
+      where: { schoolId },
       select: { id: true, name: true },
       orderBy: { name: 'asc' },
-      take: 10,
-    }),
+    })
+    return families.filter((family) => containsFolded(family.name, name)).slice(0, 10)
+  },
 
   addPerson: (
     schoolId: string,

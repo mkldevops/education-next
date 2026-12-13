@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { PrismaClient } from '@/generated/prisma/client'
 import { createUnguardedArchivedClient } from '@/lib/db'
-import { loadCashDay, loadUnreceiptedPayments } from './cash-day-data'
+import { loadCashDay, loadUnreceiptedPayments } from './cash-day-gateway'
 
 const databaseUrl = process.env.DATABASE_URL
 const TIME_ZONE = 'Indian/Comoro'

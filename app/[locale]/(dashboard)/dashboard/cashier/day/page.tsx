@@ -6,6 +6,7 @@ import { getTranslations, setRequestLocale } from 'next-intl/server'
 import { addUnreceiptedTuition, type CashTotals, visibleCashLines } from '@/domain/cash-day'
 import { formatReceiptNumber } from '@/domain/receipt'
 import { schoolToday } from '@/domain/school-date'
+import { loadCashDay, loadUnreceiptedPayments } from '@/gateways/cash-day-gateway'
 import { Link } from '@/i18n/routing'
 import { formatCurrency } from '@/lib/decimal'
 import { receiptHref } from '@/lib/receipt-link'
@@ -16,7 +17,6 @@ import { isPaymentsEnabled } from '@/use-cases/config/is-payments-enabled'
 import { requireSchoolCashDay } from '../../../_lib/auth-helper'
 import { cashierPageMetadata } from '../../../_lib/page-metadata'
 import { CashierTabs, loadCashierTabLabels } from '../_components/cashier-tabs'
-import { loadCashDay, loadUnreceiptedPayments } from '../_lib/cash-day-data'
 
 type Props = {
   params: Promise<{ locale: string }>

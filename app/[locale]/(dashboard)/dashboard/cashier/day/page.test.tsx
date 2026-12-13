@@ -39,7 +39,7 @@ vi.mock('@/use-cases/config/is-cash-day-tuition-enabled', () => ({
   isCashDayTuitionEnabled: isCashDayTuitionEnabledMock,
 }))
 vi.mock('../../../_lib/auth-helper', () => ({ requireSchoolCashDay: requireSchoolCashDayMock }))
-vi.mock('../_lib/cash-day-data', () => ({
+vi.mock('@/gateways/cash-day-gateway', () => ({
   loadCashDay: loadCashDayMock,
   loadUnreceiptedPayments: loadUnreceiptedPaymentsMock,
 }))

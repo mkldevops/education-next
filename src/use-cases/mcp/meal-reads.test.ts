@@ -19,7 +19,7 @@ const scope = {
 function row(service: 'CANTEEN' | 'SNACK', dueAmount: number) {
   return {
     studentId: `student-${service}`,
-    name: 'NEYMA ALI BACARI',
+    name: 'EMMA DURAND',
     familyId: 'family-1',
     service,
     paidThrough: '2026-11-06',

@@ -130,6 +130,9 @@ export function buildAssistantSystemPrompt({
     '  `record_receipt`, never with `preview_record_payment`, which is tuition (écolage) only.',
     '- For children behind on canteen or snacks, call `list_meal_debtors` once: it lists every',
     '  meal account with unpaid days or almost no paid day left. Never check students one by one.',
+    '- For what was cashed on a given day (receipts, totals by method or by line), call',
+    '  `get_cash_day` once per day; never walk families with `list_family_receipts` for that.',
+    '  It lists money by the day it was entered: a backdated payment shows on its entry day.',
     ...(paymentsEnabled
       ? [
           '- For students or families behind on payments (late, unpaid, overdue), call',

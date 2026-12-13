@@ -45,10 +45,12 @@ export const TOOL_GROUPS = {
     ],
   },
   payments: {
-    label: 'tuition payments, receipts (incl. canteen and snack money), overdue, expense notes',
+    label:
+      'tuition payments, receipts (incl. canteen and snack money), cash day journal, overdue, expense notes',
     tools: [
       'get_family_payments',
       'list_family_receipts',
+      'get_cash_day',
       'list_overdue_students',
       'preview_record_payment',
       'commit_record_payment',

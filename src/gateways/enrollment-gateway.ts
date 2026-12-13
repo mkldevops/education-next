@@ -1,5 +1,6 @@
 import { OPEN_ENROLLMENT_STATUSES, payableEnrollmentWhere } from '@/domain/enrollment'
 import { resolveDebtorFamily } from '@/domain/family-debtor'
+import { containsFolded } from '@/domain/name-search'
 import type { EnrollmentStatus, Prisma } from '@/generated/prisma/client'
 import { db } from '@/lib/db'
 import { acquireAdvisoryLock } from './advisory-lock'
@@ -34,6 +35,30 @@ const completedEnrollmentInclude = {
 export type CompletedEnrollment = Prisma.EnrollmentGetPayload<{
   include: typeof completedEnrollmentInclude
 }>
+
+/**
+ * Inscriptions ouvertes dont l'élève porte ce prénom et ce nom, accents et casse ignorés :
+ * Postgres ne replie pas les accents sans extension, les noms sont donc comparés ici.
+ */
+async function openEnrollmentIdsByName(
+  schoolId: string,
+  filter: { name: string; lastname: string }
+) {
+  const rows = await db.enrollment.findMany({
+    where: { schoolId, status: { in: [...OPEN_ENROLLMENT_STATUSES] } },
+    select: {
+      id: true,
+      student: { select: { person: { select: { name: true, lastname: true } } } },
+    },
+  })
+  return rows
+    .filter(
+      ({ student }) =>
+        containsFolded(student.person.name, filter.name) &&
+        containsFolded(student.person.lastname, filter.lastname)
+    )
+    .map((row) => row.id)
+}
 
 export const enrollmentGateway = {
   create: (
@@ -272,22 +297,14 @@ export const enrollmentGateway = {
    * Sonde du `preview_update_enrollment` MCP. Projection étroite : le modèle a besoin de
    * reconnaître l'inscription, pas de lire la fiche de l'élève.
    */
-  findOpenForMcp: (schoolId: string, filter: { id: string } | { name: string; lastname: string }) =>
-    db.enrollment.findMany({
-      where: {
-        schoolId,
-        status: { in: [...OPEN_ENROLLMENT_STATUSES] },
-        ...('id' in filter
-          ? { id: filter.id }
-          : {
-              student: {
-                person: {
-                  name: { contains: filter.name, mode: 'insensitive' },
-                  lastname: { contains: filter.lastname, mode: 'insensitive' },
-                },
-              },
-            }),
-      },
+  findOpenForMcp: async (
+    schoolId: string,
+    filter: { id: string } | { name: string; lastname: string }
+  ) => {
+    const ids = 'id' in filter ? [filter.id] : await openEnrollmentIdsByName(schoolId, filter)
+    if (ids.length === 0) return []
+    return db.enrollment.findMany({
+      where: { schoolId, status: { in: [...OPEN_ENROLLMENT_STATUSES] }, id: { in: ids } },
       select: {
         id: true,
         status: true,
@@ -302,7 +319,8 @@ export const enrollmentGateway = {
       },
       orderBy: [{ registeredAt: 'asc' }, { id: 'asc' }],
       take: 10,
-    }),
+    })
+  },
 
   /**
    * Inscriptions payables par une famille : celles de ses élèves dont elle est la famille

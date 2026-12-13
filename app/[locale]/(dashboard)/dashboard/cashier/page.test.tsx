@@ -47,7 +47,7 @@ vi.mock('./_lib/cashier-data', () => ({
   loadCashierFamily: loadFamilyMock,
   loadCashierReceipt: loadReceiptMock,
 }))
-vi.mock('./_lib/cash-day-data', () => ({ loadCashDay: loadCashDayMock }))
+vi.mock('@/gateways/cash-day-gateway', () => ({ loadCashDay: loadCashDayMock }))
 vi.mock('./_components/cashier-search', () => ({ CashierSearch: () => null }))
 vi.mock('./_components/cashier-form', () => ({ CashierForm: () => null }))
 
