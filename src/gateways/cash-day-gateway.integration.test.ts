@@ -171,12 +171,13 @@ describe.skipIf(!databaseUrl)('cash day reads', () => {
     expect(unreceipted.rows).toHaveLength(2)
   })
 
-  it('reads a bounded list, oldest first, and says when the day holds more', async () => {
+  it('reads a bounded list, oldest first, but totals the whole day', async () => {
     const bounded = await loadUnreceiptedPayments(a.schoolId, DAY, TIME_ZONE, 2)
     const whole = await loadUnreceiptedPayments(a.schoolId, DAY, TIME_ZONE, 3)
 
     expect(bounded.rows.map((row) => row.amount)).toEqual([9000])
-    expect(bounded.total).toBe(9000)
+    expect(bounded.total).toBe(7000)
+    expect(bounded.byMethod).toEqual(whole.byMethod)
     expect(bounded.truncated).toBe(true)
     expect(whole.rows.map((row) => row.amount)).toEqual([9000, -2000])
     expect(whole.truncated).toBe(false)

@@ -69,7 +69,8 @@ export async function loadCashDay(schoolId: string, day: string, timeZone: strin
  * paiement qui reçoit son reçu plus tard quitte cette liste et compte le jour du reçu. Les
  * paiements annulés sont inactifs, donc absents. Une ligne à zéro n'est pas un encaissement : le
  * paiement en ligne en écrit une par inscription déjà soldée, sans reçu. La lecture est bornée à
- * `limit` lignes ; `truncated` dit que le jour en compte davantage.
+ * `limit` lignes ; `truncated` dit que le jour en compte davantage. `byMethod` et `total` couvrent
+ * tout le jour, au-delà de cette borne : c'est eux qui alimentent les totaux de caisse.
  */
 export async function loadUnreceiptedPayments(
   schoolId: string,
@@ -78,24 +79,38 @@ export async function loadUnreceiptedPayments(
   limit = UNRECEIPTED_LIMIT
 ) {
   const { start, end } = schoolDayBounds(day, timeZone)
-  const payments = await db.payment.findMany({
-    where: { schoolId, receiptId: null, amount: { not: 0 }, createdAt: { gte: start, lt: end } },
-    select: {
-      id: true,
-      familyId: true,
-      enrollmentId: true,
-      amount: true,
-      method: true,
-      reference: true,
-      paidAt: true,
-      cashedAt: true,
-      paymentTransactionId: true,
-      createdAt: true,
-      family: { select: { name: true } },
-    },
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    take: limit + 1,
-  })
+  const where = {
+    schoolId,
+    isActive: true,
+    receiptId: null,
+    amount: { not: 0 },
+    createdAt: { gte: start, lt: end },
+  }
+  const [payments, sums] = await Promise.all([
+    db.payment.findMany({
+      where,
+      select: {
+        id: true,
+        familyId: true,
+        enrollmentId: true,
+        amount: true,
+        method: true,
+        reference: true,
+        paidAt: true,
+        cashedAt: true,
+        paymentTransactionId: true,
+        createdAt: true,
+        family: { select: { name: true } },
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: limit + 1,
+    }),
+    db.payment.groupBy({ by: ['method'], where, _sum: { amount: true } }),
+  ])
+  const byMethod = sums.map((sum) => ({
+    method: sum.method as string,
+    amount: roundHalfUp(Number(sum._sum.amount ?? 0)),
+  }))
   const rows = groupFamilyPayments(payments.slice(0, limit))
     .sort((a, b) => a.lines[0].createdAt.getTime() - b.lines[0].createdAt.getTime())
     .map((payment) => ({
@@ -108,7 +123,8 @@ export async function loadUnreceiptedPayments(
 
   return {
     rows,
-    total: roundHalfUp(rows.reduce((sum, row) => sum + row.amount, 0)),
+    byMethod,
+    total: roundHalfUp(byMethod.reduce((sum, entry) => sum + entry.amount, 0)),
     truncated: payments.length > limit,
   }
 }

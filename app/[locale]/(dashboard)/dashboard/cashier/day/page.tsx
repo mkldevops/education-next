@@ -72,8 +72,8 @@ export default async function CashDayPage({ params, searchParams }: Props) {
     tuitionInCash && unreceipted
       ? {
           ...receiptCash,
-          issued: addUnreceiptedTuition(receiptCash.issued, unreceipted.rows),
-          net: addUnreceiptedTuition(receiptCash.net, unreceipted.rows),
+          issued: addUnreceiptedTuition(receiptCash.issued, unreceipted.byMethod),
+          net: addUnreceiptedTuition(receiptCash.net, unreceipted.byMethod),
         }
       : receiptCash
   const lines = visibleCashLines(mealsEnabled, [cash.issued, cash.cancelled, cash.net])

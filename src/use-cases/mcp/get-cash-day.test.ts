@@ -53,6 +53,7 @@ beforeEach(() => {
     rows: [
       { id: 'payment-1', familyId: 'family-2', family: 'MARTIN', amount: 10000, method: 'CASH' },
     ],
+    byMethod: [{ method: 'CASH', amount: 10000 }],
     total: 10000,
     truncated: false,
   })
@@ -81,6 +82,29 @@ describe('getCashDayFromMcp', () => {
       issued: { total: 12500 },
       net: { total: 12500, byLine: { TUITION: 10000 } },
       unreceiptedTuition: { includedInTotals: true },
+    })
+  })
+
+  it('totals the whole day of counter tuition even when the payment list is cut', async () => {
+    isCashDayTuitionEnabled.mockResolvedValue(true)
+    loadUnreceiptedPayments.mockResolvedValue({
+      rows: [
+        { id: 'payment-1', familyId: 'family-2', family: 'MARTIN', amount: 10000, method: 'CASH' },
+      ],
+      byMethod: [
+        { method: 'CASH', amount: 30000 },
+        { method: 'MOBILE_MONEY', amount: 5000 },
+      ],
+      total: 35000,
+      truncated: true,
+    })
+
+    const result = await getCashDayFromMcp(scope, { day: '2026-12-08' })
+
+    expect(result).toMatchObject({
+      issued: { total: 37500 },
+      net: { total: 37500, byLine: { TUITION: 35000 } },
+      unreceiptedTuition: { total: 35000, truncated: true },
     })
   })
 

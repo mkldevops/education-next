@@ -55,11 +55,13 @@ export async function getCashDayFromMcp(scope: DraftScope, input: z.infer<typeof
     currency,
     issued:
       tuitionInCash && unreceipted
-        ? addUnreceiptedTuition(cash.issued, unreceipted.rows)
+        ? addUnreceiptedTuition(cash.issued, unreceipted.byMethod)
         : cash.issued,
     cancelled: cash.cancelled,
     net:
-      tuitionInCash && unreceipted ? addUnreceiptedTuition(cash.net, unreceipted.rows) : cash.net,
+      tuitionInCash && unreceipted
+        ? addUnreceiptedTuition(cash.net, unreceipted.byMethod)
+        : cash.net,
     receipts: cash.issuedRows.map(toReceipt),
     cancelledReceipts: cash.cancelledRows.map(toReceipt),
     unreceiptedTuition: unreceipted

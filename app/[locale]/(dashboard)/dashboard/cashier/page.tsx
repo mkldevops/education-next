@@ -62,7 +62,7 @@ export default async function CashierPage({ params, searchParams }: Props) {
   ])
   const tuition =
     paymentsEnabled && tuitionFlag ? await loadUnreceiptedPayments(schoolId, today, timeZone) : null
-  const todayNet = tuition ? addUnreceiptedTuition(cashDay.net, tuition.rows) : cashDay.net
+  const todayNet = tuition ? addUnreceiptedTuition(cashDay.net, tuition.byMethod) : cashDay.net
   const [tuitionDue, tuitionEnrollments] =
     family && paymentsEnabled
       ? await Promise.all([
