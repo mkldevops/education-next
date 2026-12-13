@@ -24,7 +24,7 @@ describe.skipIf(!databaseUrl)('updateStudent rename', () => {
     schoolId = school.id
     otherSchoolId = otherSchool.id
     const person = await raw.person.create({
-      data: { schoolId, name: 'Karima', lastname: 'Zakiat Karim' },
+      data: { schoolId, name: 'Lina', lastname: 'Sofia Durand' },
     })
     personId = person.id
     const student = await raw.student.create({
@@ -47,20 +47,20 @@ describe.skipIf(!databaseUrl)('updateStudent rename', () => {
     // THEN
     expect(result).toBe('notFound')
     expect(await raw.person.findUnique({ where: { id: personId } })).toMatchObject({
-      name: 'Karima',
+      name: 'Lina',
     })
   })
 
   it('renames the person and keeps the student fields', async () => {
     // WHEN
-    await updateStudent({ schoolId, id: studentId, name: 'Karima Zakiat', lastname: 'KARIM' })
+    await updateStudent({ schoolId, id: studentId, name: 'Lina Sofia', lastname: 'DURAND' })
 
     // THEN
     const student = await raw.student.findUnique({
       where: { id: studentId },
       include: { person: true },
     })
-    expect(student?.person).toMatchObject({ name: 'Karima Zakiat', lastname: 'KARIM' })
+    expect(student?.person).toMatchObject({ name: 'Lina Sofia', lastname: 'DURAND' })
     expect(student).toMatchObject({ snackAuthorization: true, allergies: 'peanuts' })
   })
 })

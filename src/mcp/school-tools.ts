@@ -664,8 +664,8 @@ export function listSchoolTools(scope: DraftScope): SchoolTool[] {
       description:
         'Corrige le prénom (`name`) et/ou le nom de famille (`lastname`) d’un élève désigné ' +
         'par son `id` lu dans `find_students` ; un champ omis reste inchangé. Un deuxième ' +
-        'prénom va dans `name`, un nom composé entier dans `lastname` (ex. `name: "Karima ' +
-        'Zakiat"`, `lastname: "Karim"`). Le nom de la famille ne change pas. Refus : ' +
+        'prénom va dans `name`, un nom composé entier dans `lastname` (ex. `name: "Lina ' +
+        'Sofia"`, `lastname: "Durand"`). Le nom de la famille ne change pas. Refus : ' +
         '`notFound`, `validationError`. Rend `id` et les champs modifiés.',
       inputSchema: mcpUpdateStudentSchema,
       annotations: IDEMPOTENT_OVERWRITE,

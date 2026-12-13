@@ -22,7 +22,7 @@ import { isPaymentsEnabled } from '@/use-cases/config/is-payments-enabled'
 import { purgeExpiredDrafts } from '@/use-cases/mcp/purge-expired-drafts'
 import { isAiAssistantEnabled } from '@/use-cases/platform-settings/is-ai-assistant-enabled'
 import { readOpenRouterApiKey } from '@/use-cases/platform-settings/openrouter-api-key'
-import { toProviderErrorCode } from '../_lib/provider-error'
+import { toProviderErrorCode, toStreamErrorText } from '../_lib/provider-error'
 import { isSameOriginJsonRequest } from '../_lib/same-origin'
 import { buildAssistantTools, toolApprovalSecret } from './_lib/assistant-tools'
 import { prepareAssistantStep } from './_lib/commit-after-preview'
@@ -200,14 +200,14 @@ export async function POST(request: Request) {
     const stream = createUIMessageStream({
       originalMessages: normalized.messages,
       generateId,
-      onError: (error) => toProviderErrorCode(error),
+      onError: (error) => toStreamErrorText(error),
       execute: ({ writer }) =>
         writeTurnWithContinuations({
           writer,
           history: messages,
           runTurn,
           maxContinuations: AI_ASSISTANT_LIMITS.maxContinuations,
-          onError: (error) => toProviderErrorCode(error),
+          onError: (error) => toStreamErrorText(error),
           onTruncated: (continuations) => {
             Sentry.captureMessage('AI assistant turn ended: length', {
               level: 'warning',

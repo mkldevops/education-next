@@ -6,18 +6,18 @@ const id = '123e4567-e89b-12d3-a456-426614174000'
 describe('renameFamilyFromMcp', () => {
   it('renames only the family name, in the caller school', async () => {
     // GIVEN
-    const update = vi.fn().mockResolvedValue({ id, name: 'BEN SAID YOUSSOUF' })
+    const update = vi.fn().mockResolvedValue({ id, name: 'DE LA FONTAINE' })
 
     // WHEN
     const result = await renameFamilyFromMcp(
       { schoolId: 'school-a' },
-      { id, name: ' BEN SAID YOUSSOUF ' },
+      { id, name: ' DE LA FONTAINE ' },
       update
     )
 
     // THEN
-    expect(update).toHaveBeenCalledWith({ id, name: 'BEN SAID YOUSSOUF', schoolId: 'school-a' })
-    expect(result).toEqual({ id, name: 'BEN SAID YOUSSOUF' })
+    expect(update).toHaveBeenCalledWith({ id, name: 'DE LA FONTAINE', schoolId: 'school-a' })
+    expect(result).toEqual({ id, name: 'DE LA FONTAINE' })
   })
 
   it('refuses a blank name', async () => {

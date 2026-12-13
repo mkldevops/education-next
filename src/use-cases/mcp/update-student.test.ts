@@ -11,13 +11,13 @@ describe('updateStudentFromMcp', () => {
     // WHEN
     const result = await updateStudentFromMcp(
       { schoolId: 'school-a' },
-      { id, lastname: ' Mohamed Yahaya ' },
+      { id, lastname: ' Martin Lefèvre ' },
       update
     )
 
     // THEN
-    expect(update).toHaveBeenCalledWith({ id, lastname: 'Mohamed Yahaya', schoolId: 'school-a' })
-    expect(result).toEqual({ id, lastname: 'Mohamed Yahaya' })
+    expect(update).toHaveBeenCalledWith({ id, lastname: 'Martin Lefèvre', schoolId: 'school-a' })
+    expect(result).toEqual({ id, lastname: 'Martin Lefèvre' })
   })
 
   it('refuses a call that changes nothing', async () => {

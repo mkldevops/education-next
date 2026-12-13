@@ -69,7 +69,7 @@ describe('findStudentsFromMcp', () => {
         formerClassLabel: null,
         person: {
           id: 'person-2',
-          name: 'Nahla',
+          name: 'Emma',
           lastname: 'Madi',
           families: [{ family: { id: 'family-1', name: 'Madi' } }],
         },
@@ -104,7 +104,7 @@ describe('findStudentsFromMcp', () => {
     expect(result[1]).toEqual({
       id: 'student-2',
       personId: 'person-2',
-      name: 'Nahla',
+      name: 'Emma',
       lastname: 'Madi',
       archived: true,
       leftAt: '2026-11-14',

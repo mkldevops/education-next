@@ -167,8 +167,8 @@ describe('updateStudent', () => {
     const input = {
       schoolId: 'school-1',
       id: '123e4567-e89b-12d3-a456-426614174000',
-      name: ' Karima Zakiat ',
-      lastname: 'Karim',
+      name: ' Lina Sofia ',
+      lastname: 'Durand',
     }
 
     // WHEN
@@ -176,7 +176,7 @@ describe('updateStudent', () => {
 
     // THEN
     expect(gateway.updatedData).toEqual({
-      person: { update: { name: 'Karima Zakiat', lastname: 'Karim' } },
+      person: { update: { name: 'Lina Sofia', lastname: 'Durand' } },
     })
   })
 

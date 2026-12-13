@@ -7,8 +7,8 @@ vi.mock('@/lib/db', () => ({ db: {}, dbArchived: {} }))
 
 const { previewReinstateStudent } = await import('./preview-reinstate-student')
 
-const NAHLA = '11111111-1111-4111-8111-111111111111'
-const KARIM = '22222222-2222-4222-8222-222222222222'
+const EMMA = '11111111-1111-4111-8111-111111111111'
+const DURAND = '22222222-2222-4222-8222-222222222222'
 const OTHER_SCHOOL = '99999999-9999-4999-8999-999999999999'
 
 const scope = {
@@ -22,7 +22,7 @@ function archived(id: string, name: string, extra: Record<string, unknown> = {})
   return {
     id,
     leftAt: new Date('2026-11-10T09:00:00.000Z'),
-    person: { name, lastname: 'KARIM' },
+    person: { name, lastname: 'DURAND' },
     childcareSubscriptions: [],
     mealAccounts: [],
     ...extra,
@@ -108,14 +108,14 @@ beforeEach(() => {
 describe('previewReinstateStudent', () => {
   it('reopens the enrollment the departure closed, with the remaining due before and after', async () => {
     const injected = deps({
-      archived: [archived(NAHLA, 'Nahla')],
-      enrollments: { [NAHLA]: [enrollment('enrollment-1')] },
+      archived: [archived(EMMA, 'Emma')],
+      enrollments: { [EMMA]: [enrollment('enrollment-1')] },
     })
 
-    const result = await preview({ studentIds: [NAHLA] }, injected)
+    const result = await preview({ studentIds: [EMMA] }, injected)
 
-    expect(injected.readGw.findArchivedStudentsByIds).toHaveBeenCalledWith('school-1', [NAHLA])
-    expect(injected.findEnrollments).toHaveBeenCalledWith('school-1', NAHLA)
+    expect(injected.readGw.findArchivedStudentsByIds).toHaveBeenCalledWith('school-1', [EMMA])
+    expect(injected.findEnrollments).toHaveBeenCalledWith('school-1', EMMA)
     expect(result).toMatchObject({
       draftId: 'draft-1',
       blockers: [],
@@ -125,8 +125,8 @@ describe('previewReinstateStudent', () => {
         currency: 'EUR',
         students: [
           {
-            id: NAHLA,
-            name: 'Nahla KARIM',
+            id: EMMA,
+            name: 'Emma DURAND',
             leftAt: '2026-11-10T09:00:00.000Z',
             mode: 'undoDeparture',
             nextStep: null,
@@ -157,18 +157,18 @@ describe('previewReinstateStudent', () => {
 
   it('points to a new enrollment when the period left has ended', async () => {
     const injected = deps({
-      archived: [archived(NAHLA, 'Nahla')],
-      enrollments: { [NAHLA]: [enrollment('enrollment-0', { period: endedPeriod })] },
+      archived: [archived(EMMA, 'Emma')],
+      enrollments: { [EMMA]: [enrollment('enrollment-0', { period: endedPeriod })] },
     })
 
-    const result = await preview({ studentIds: [NAHLA] }, injected)
+    const result = await preview({ studentIds: [EMMA] }, injected)
 
     expect(result).toMatchObject({
       draftId: 'draft-1',
       plan: {
         students: [
           {
-            id: NAHLA,
+            id: EMMA,
             mode: 'reinstateOnly',
             notResumed: [],
             enrollments: [],
@@ -182,16 +182,16 @@ describe('previewReinstateStudent', () => {
 
   it('asks for nothing more when an enrollment is still open in a running period', async () => {
     const injected = deps({
-      archived: [archived(NAHLA, 'Nahla')],
+      archived: [archived(EMMA, 'Emma')],
       enrollments: {
-        [NAHLA]: [
+        [EMMA]: [
           enrollment('enrollment-open', { status: 'ACTIVE', endMonth: null, endAt: null }),
           enrollment('enrollment-closed'),
         ],
       },
     })
 
-    const result = await preview({ studentIds: [NAHLA] }, injected)
+    const result = await preview({ studentIds: [EMMA] }, injected)
 
     expect(result).toMatchObject({
       plan: { students: [{ mode: 'reinstateOnly', enrollments: [], nextStep: null }] },
@@ -200,11 +200,11 @@ describe('previewReinstateStudent', () => {
 
   it('leaves the amounts out when payments are off', async () => {
     const injected = deps({
-      archived: [archived(NAHLA, 'Nahla')],
-      enrollments: { [NAHLA]: [enrollment('enrollment-1')] },
+      archived: [archived(EMMA, 'Emma')],
+      enrollments: { [EMMA]: [enrollment('enrollment-1')] },
     })
 
-    const result = await preview({ studentIds: [NAHLA] }, injected, {
+    const result = await preview({ studentIds: [EMMA] }, injected, {
       ...scope,
       paymentsEnabled: false,
     })
@@ -216,13 +216,13 @@ describe('previewReinstateStudent', () => {
   it('warns that meals, childcare and a write-off do not come back', async () => {
     const injected = deps({
       archived: [
-        archived(NAHLA, 'Nahla', {
+        archived(EMMA, 'Emma', {
           mealAccounts: [{ id: 'meal-1' }],
           childcareSubscriptions: [{ endMonth: new Date('2026-11-01T00:00:00.000Z') }],
         }),
       ],
       enrollments: {
-        [NAHLA]: [
+        [EMMA]: [
           enrollment('enrollment-1', {
             totalAmount: 200,
             writeOffAmount: 100,
@@ -238,15 +238,15 @@ describe('previewReinstateStudent', () => {
       },
     })
 
-    const result = await preview({ studentIds: [NAHLA] }, injected)
+    const result = await preview({ studentIds: [EMMA] }, injected)
 
     expect(result).toMatchObject({
       draftId: 'draft-1',
       warnings: [
-        { value: 'Nahla KARIM · CP A', reason: 'planArchived' },
-        { value: 'Nahla KARIM · CP A', reason: 'writeOffCancelled' },
-        { value: 'Nahla KARIM', reason: 'mealsNotResumed' },
-        { value: 'Nahla KARIM', reason: 'childcareNotResumed' },
+        { value: 'Emma DURAND · CP A', reason: 'planArchived' },
+        { value: 'Emma DURAND · CP A', reason: 'writeOffCancelled' },
+        { value: 'Emma DURAND', reason: 'mealsNotResumed' },
+        { value: 'Emma DURAND', reason: 'childcareNotResumed' },
       ],
       plan: {
         students: [
@@ -263,15 +263,15 @@ describe('previewReinstateStudent', () => {
 
   it('blocks a class too full for every return of the draft', async () => {
     const injected = deps({
-      archived: [archived(NAHLA, 'Nahla'), archived(KARIM, 'Mouhammad')],
+      archived: [archived(EMMA, 'Emma'), archived(DURAND, 'Hugo')],
       enrollments: {
-        [NAHLA]: [enrollment('enrollment-1')],
-        [KARIM]: [enrollment('enrollment-2')],
+        [EMMA]: [enrollment('enrollment-1')],
+        [DURAND]: [enrollment('enrollment-2')],
       },
       enrolled: 19,
     })
 
-    const result = await preview({ studentIds: [NAHLA, KARIM] }, injected)
+    const result = await preview({ studentIds: [EMMA, DURAND] }, injected)
 
     expect(injected.countEnrolled).toHaveBeenCalledTimes(1)
     expect(result).toMatchObject({
@@ -283,12 +283,12 @@ describe('previewReinstateStudent', () => {
 
   it('takes no seat for an assignment the departure never closed', async () => {
     const injected = deps({
-      archived: [archived(NAHLA, 'Nahla')],
-      enrollments: { [NAHLA]: [enrollment('enrollment-1', { endAt: null })] },
+      archived: [archived(EMMA, 'Emma')],
+      enrollments: { [EMMA]: [enrollment('enrollment-1', { endAt: null })] },
       enrolled: 20,
     })
 
-    const result = await preview({ studentIds: [NAHLA] }, injected)
+    const result = await preview({ studentIds: [EMMA] }, injected)
 
     expect(injected.countEnrolled).not.toHaveBeenCalled()
     expect(result).toMatchObject({ draftId: 'draft-1' })
@@ -296,51 +296,51 @@ describe('previewReinstateStudent', () => {
 
   it('blocks an archived class, a refused total and a total below what was paid', async () => {
     const archivedClass = deps({
-      archived: [archived(NAHLA, 'Nahla')],
-      enrollments: { [NAHLA]: [enrollment('enrollment-1', { classActive: false })] },
+      archived: [archived(EMMA, 'Emma')],
+      enrollments: { [EMMA]: [enrollment('enrollment-1', { classActive: false })] },
     })
     const refused = deps({
-      archived: [archived(NAHLA, 'Nahla')],
-      enrollments: { [NAHLA]: [enrollment('enrollment-1')] },
+      archived: [archived(EMMA, 'Emma')],
+      enrollments: { [EMMA]: [enrollment('enrollment-1')] },
       restored: 'discountExceedsPlan',
     })
     const overpaid = deps({
-      archived: [archived(NAHLA, 'Nahla')],
-      enrollments: { [NAHLA]: [enrollment('enrollment-1')] },
+      archived: [archived(EMMA, 'Emma')],
+      enrollments: { [EMMA]: [enrollment('enrollment-1')] },
       restored: 150,
     })
 
-    expect(await preview({ studentIds: [NAHLA] }, archivedClass)).toMatchObject({
+    expect(await preview({ studentIds: [EMMA] }, archivedClass)).toMatchObject({
       draftId: null,
-      blockers: [{ value: 'Nahla KARIM · CP A', reason: 'classArchived' }],
+      blockers: [{ value: 'Emma DURAND · CP A', reason: 'classArchived' }],
     })
-    expect(await preview({ studentIds: [NAHLA] }, refused)).toMatchObject({
+    expect(await preview({ studentIds: [EMMA] }, refused)).toMatchObject({
       draftId: null,
-      blockers: [{ value: 'Nahla KARIM · CP A', reason: 'discountExceedsPlan' }],
+      blockers: [{ value: 'Emma DURAND · CP A', reason: 'discountExceedsPlan' }],
     })
-    expect(await preview({ studentIds: [NAHLA] }, overpaid)).toMatchObject({
+    expect(await preview({ studentIds: [EMMA] }, overpaid)).toMatchObject({
       draftId: null,
-      blockers: [{ value: 'Nahla KARIM · CP A', reason: 'totalBelowPaid' }],
+      blockers: [{ value: 'Emma DURAND · CP A', reason: 'totalBelowPaid' }],
     })
     expect(create).not.toHaveBeenCalled()
   })
 
   it('blocks a student of another school as unknown, and an active one as such', async () => {
     const injected = deps({
-      archived: [archived(NAHLA, 'Nahla')],
-      active: [{ id: KARIM, person: { name: 'Mouhammad', lastname: 'KARIM' } }],
+      archived: [archived(EMMA, 'Emma')],
+      active: [{ id: DURAND, person: { name: 'Hugo', lastname: 'DURAND' } }],
     })
 
-    const result = await preview({ studentIds: [NAHLA, KARIM, OTHER_SCHOOL] }, injected)
+    const result = await preview({ studentIds: [EMMA, DURAND, OTHER_SCHOOL] }, injected)
 
     expect(injected.readGw.findStudentIdentities).toHaveBeenCalledWith('school-1', [
-      KARIM,
+      DURAND,
       OTHER_SCHOOL,
     ])
     expect(result).toMatchObject({
       draftId: null,
       blockers: [
-        { field: 'studentIds', value: 'Mouhammad KARIM', reason: 'alreadyActive' },
+        { field: 'studentIds', value: 'Hugo DURAND', reason: 'alreadyActive' },
         { field: 'studentIds', value: OTHER_SCHOOL, reason: 'notFound' },
       ],
     })

@@ -203,7 +203,7 @@ describe('ToolPart', () => {
           students: [
             {
               id: 's1',
-              name: 'Nahla KARIM',
+              name: 'Emma DURAND',
               leftAt: '2026-11-10T09:00:00.000Z',
               mode: 'undoDeparture',
               notResumed: ['meals', 'childcare'],
@@ -226,7 +226,7 @@ describe('ToolPart', () => {
             },
             {
               id: 's2',
-              name: 'Mouhammad KARIM',
+              name: 'Hugo DURAND',
               leftAt: null,
               mode: 'reinstateOnly',
               notResumed: [],
@@ -240,7 +240,7 @@ describe('ToolPart', () => {
     )
 
     expect(screen.getByText(/"tool": "reinstate_student"/).closest('details')).not.toBeNull()
-    expect(screen.getByText('Nahla KARIM')).toBeInTheDocument()
+    expect(screen.getByText('Emma DURAND')).toBeInTheDocument()
     expect(screen.getByText(/departureUndone:\{"date":"2026-11-10"\}/)).toBeInTheDocument()
     expect(screen.getByText('CP A · Annuel · 2026-2027')).toBeInTheDocument()
     expect(screen.getByText(/300,00\s€ → 900,00\s€/)).toBeInTheDocument()
@@ -257,7 +257,7 @@ describe('ToolPart', () => {
       students: [
         {
           id: 's1',
-          name: 'Nahla KARIM',
+          name: 'Emma DURAND',
           leftAt: null,
           mode: 'undoDeparture',
           notResumed: [],
@@ -299,8 +299,8 @@ describe('ToolPart', () => {
               class: { id: 'c1', name: 'CP A' },
               callStatus: 'VALIDATED',
               students: [
-                { id: 's1', name: 'Nahla KARIM', from: null },
-                { id: 's2', name: 'Mouhammad KARIM', from: 'ABSENT' },
+                { id: 's1', name: 'Emma DURAND', from: null },
+                { id: 's2', name: 'Hugo DURAND', from: 'ABSENT' },
               ],
             },
           ],
@@ -311,8 +311,8 @@ describe('ToolPart', () => {
 
     expect(screen.getByText(/"tool": "record_attendance"/).closest('details')).not.toBeNull()
     expect(screen.getByText(/2026-11-28 · CP A/)).toHaveTextContent('validatedCall')
-    expect(screen.getByText('Nahla KARIM : PRESENT (addedToCall)')).toBeInTheDocument()
-    expect(screen.getByText('Mouhammad KARIM : ABSENT → PRESENT')).toBeInTheDocument()
+    expect(screen.getByText('Emma DURAND : PRESENT (addedToCall)')).toBeInTheDocument()
+    expect(screen.getByText('Hugo DURAND : ABSENT → PRESENT')).toBeInTheDocument()
     expect(
       screen.getByText('2026-11-21 · CP A : notRecordedReason.noCallOnDate')
     ).toBeInTheDocument()
