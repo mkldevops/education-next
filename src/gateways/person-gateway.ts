@@ -1,3 +1,4 @@
+import { containsFolded } from '@/domain/name-search'
 import { lockActiveFamily } from '@/gateways/family-mutation-lock'
 import type { Prisma } from '@/generated/prisma/client'
 import { db } from '@/lib/db'
@@ -118,13 +119,19 @@ export const personGateway = {
    * Sonde de doublons du `preview_*` MCP. `student` est joint parce qu'un homonyme déjà
    * élève et un homonyme simple parent ne se traitent pas de la même façon.
    */
-  searchByName: (schoolId: string, name: string, lastname: string) =>
-    db.person.findMany({
-      where: {
-        schoolId,
-        name: { contains: name, mode: 'insensitive' },
-        lastname: { contains: lastname, mode: 'insensitive' },
-      },
+  searchByName: async (schoolId: string, name: string, lastname: string) => {
+    const people = await db.person.findMany({
+      where: { schoolId },
+      select: { id: true, name: true, lastname: true },
+    })
+    const ids = people
+      .filter(
+        (person) => containsFolded(person.name, name) && containsFolded(person.lastname, lastname)
+      )
+      .map((person) => person.id)
+    if (ids.length === 0) return []
+    return db.person.findMany({
+      where: { schoolId, id: { in: ids } },
       select: {
         id: true,
         name: true,
@@ -133,7 +140,8 @@ export const personGateway = {
       },
       orderBy: [{ lastname: 'asc' }, { name: 'asc' }],
       take: 10,
-    }),
+    })
+  },
 
   addPhone: (
     schoolId: string,

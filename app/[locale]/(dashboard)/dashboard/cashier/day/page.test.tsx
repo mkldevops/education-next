@@ -39,7 +39,7 @@ vi.mock('@/use-cases/config/is-cash-day-tuition-enabled', () => ({
   isCashDayTuitionEnabled: isCashDayTuitionEnabledMock,
 }))
 vi.mock('../../../_lib/auth-helper', () => ({ requireSchoolCashDay: requireSchoolCashDayMock }))
-vi.mock('../_lib/cash-day-data', () => ({
+vi.mock('@/gateways/cash-day-gateway', () => ({
   loadCashDay: loadCashDayMock,
   loadUnreceiptedPayments: loadUnreceiptedPaymentsMock,
 }))
@@ -69,7 +69,12 @@ beforeEach(() => {
   isMealsEnabledMock.mockResolvedValue(true)
   isPaymentsEnabledMock.mockResolvedValue(true)
   isCashDayTuitionEnabledMock.mockResolvedValue(false)
-  loadUnreceiptedPaymentsMock.mockResolvedValue({ rows: [], total: 0, truncated: false })
+  loadUnreceiptedPaymentsMock.mockResolvedValue({
+    rows: [],
+    byMethod: [],
+    total: 0,
+    truncated: false,
+  })
   loadCashDayMock.mockResolvedValue({
     issued: totals,
     cancelled: totals,
@@ -177,6 +182,7 @@ describe('CashDayPage', () => {
             method: 'CASH',
           },
         ],
+        byMethod: [{ method: 'CASH', amount: 3000 }],
         total: 3000,
         truncated: false,
       })
@@ -207,6 +213,7 @@ describe('CashDayPage', () => {
             method: 'CASH',
           },
         ],
+        byMethod: [{ method: 'CASH', amount: 5000 }],
         total: 5000,
         truncated: true,
       })
@@ -264,6 +271,7 @@ describe('CashDayPage', () => {
             method: 'CASH',
           },
         ],
+        byMethod: [{ method: 'CASH', amount: 7000 }],
         total: 7000,
         truncated: false,
       })

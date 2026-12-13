@@ -1,4 +1,5 @@
 import { OPEN_ENROLLMENT_STATUSES } from '@/domain/enrollment'
+import { matchesPersonName, searchWords } from '@/domain/name-search'
 import type { EventStatus } from '@/generated/prisma/client'
 import { db, dbArchived } from '@/lib/db'
 import { UNPRICED_PLAN_NAME } from '@/lib/payment-config'
@@ -47,20 +48,28 @@ export type McpAttendanceFilter = {
   before: Date
 }
 
-/** Mots de la recherche, chacun devant se trouver dans le prénom ou le nom. */
-function personMatching(query: string) {
-  return {
-    AND: query
-      .split(/\s+/)
-      .filter(Boolean)
-      .map((word) => ({
-        OR: [
-          { name: { contains: word, mode: 'insensitive' as const } },
-          { lastname: { contains: word, mode: 'insensitive' as const } },
-        ],
-      })),
-  }
+type NamedStudent = { id: string; person: { name: string; lastname: string } }
+
+/**
+ * Identifiants des élèves dont chaque mot de la recherche figure dans le prénom ou le nom,
+ * accents et casse ignorés. Postgres ne sait pas ignorer les accents sans extension : les noms
+ * de l'école sont lus puis filtrés ici, dans l'ordre alphabétique, au plus `take`.
+ */
+function matchingStudentIds(rows: readonly NamedStudent[], query: string, take: number) {
+  const words = searchWords(query)
+  if (words.length === 0) return []
+  return rows
+    .filter((row) => matchesPersonName(words, row.person))
+    .slice(0, take)
+    .map((row) => row.id)
 }
+
+const studentNameSelect = {
+  id: true,
+  person: { select: { name: true, lastname: true } },
+} as const
+
+const studentNameOrder = [{ person: { lastname: 'asc' } }, { person: { name: 'asc' } }] as const
 
 function attendanceClassScope({ periodId, classPeriodId }: McpAttendanceFilter) {
   return { isActive: true, periodId, ...(classPeriodId ? { id: classPeriodId } : {}) }
@@ -233,12 +242,16 @@ export const mcpReadGateway = {
 
   // Identité, famille et inscription ouverte : de quoi désigner un élève dans un autre outil,
   // sans date de naissance, santé ni coordonnées.
-  findStudents: (schoolId: string, query: string, take: number) =>
-    db.student.findMany({
-      where: {
-        schoolId,
-        person: personMatching(query),
-      },
+  findStudents: async (schoolId: string, query: string, take: number) => {
+    const names = await db.student.findMany({
+      where: { schoolId },
+      select: studentNameSelect,
+      orderBy: [...studentNameOrder],
+    })
+    const ids = matchingStudentIds(names, query, take)
+    if (ids.length === 0) return []
+    return db.student.findMany({
+      where: { schoolId, id: { in: ids } },
       select: {
         id: true,
         person: {
@@ -265,17 +278,24 @@ export const mcpReadGateway = {
           },
         },
       },
-      orderBy: [{ person: { lastname: 'asc' } }, { person: { name: 'asc' } }],
-      take,
-    }),
+      orderBy: [...studentNameOrder],
+    })
+  },
 
   // Élèves archivés (départ) : `dbArchived` ne lève que le soft-delete, la garde tenant relit
   // toujours le `schoolId` racine. Même projection que `findStudents`, plus la date de départ
   // et les inscriptions que le départ a clôturées — sans aucun montant : l'outil reste exposé
   // quand les paiements sont coupés.
-  findArchivedStudents: (schoolId: string, query: string, take: number) =>
-    dbArchived.student.findMany({
-      where: { schoolId, isActive: false, person: personMatching(query) },
+  findArchivedStudents: async (schoolId: string, query: string, take: number) => {
+    const names = await dbArchived.student.findMany({
+      where: { schoolId, isActive: false },
+      select: studentNameSelect,
+      orderBy: [...studentNameOrder],
+    })
+    const ids = matchingStudentIds(names, query, take)
+    if (ids.length === 0) return []
+    return dbArchived.student.findMany({
+      where: { schoolId, isActive: false, id: { in: ids } },
       select: {
         id: true,
         leftAt: true,
@@ -310,9 +330,9 @@ export const mcpReadGateway = {
           },
         },
       },
-      orderBy: [{ person: { lastname: 'asc' } }, { person: { name: 'asc' } }],
-      take,
-    }),
+      orderBy: [...studentNameOrder],
+    })
+  },
 
   // Élèves archivés désignés par leur identifiant, avec ce que le départ a pu arrêter (repas,
   // garderie). Un identifiant actif ou d'une autre école ne rend rien.

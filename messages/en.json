@@ -3986,6 +3986,7 @@
           "find_students": "Find a student",
           "update_student": "Correct a student name",
           "rename_family": "Rename a family",
+          "get_cash_day": "Cash day",
           "preview_merge_families": "Family merge preview",
           "commit_merge_families": "Merge families",
           "preview_enroll_family": "Enrollment preview",
