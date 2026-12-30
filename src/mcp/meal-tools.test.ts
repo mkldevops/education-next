@@ -187,6 +187,25 @@ describe('meal tools shared by MCP and assistant', () => {
     expect(receiptGateway.transaction).not.toHaveBeenCalled()
   })
 
+  it('passes a past payment day through to the receipt', async () => {
+    const args = {
+      familyId,
+      idempotencyKey: '00000000-0000-4000-8000-000000000003',
+      method: 'CASH' as const,
+      paidAt: '2026-10-27',
+      tuition: 0,
+      meals: [{ studentId, service: 'CANTEEN' as const, amount: 12000, expectedPaidThrough: null }],
+    }
+    const requestHash = createHash('sha256')
+      .update(canonicalReceiptRequest({ ...args, reference: null }))
+      .digest('hex')
+    receiptGateway.findByIdempotencyKey.mockResolvedValue({ id: 'receipt-a', requestHash })
+
+    expect(await run('record_receipt', args)).toEqual({ id: 'receipt-a' })
+    expect(await run('record_receipt', { ...args, paidAt: undefined })).toBe('idempotencyConflict')
+    expect(await run('record_receipt', { ...args, paidAt: '2999-01-01' })).toBe('futureDay')
+  })
+
   it('preserves receipt feature and line validation even without tuition tools', async () => {
     const args = {
       familyId,
@@ -291,7 +310,7 @@ describe('meal tools shared by MCP and assistant', () => {
         expect.arrayContaining(['recordedById'])
       )
       expect(Object.keys(tool.inputSchema.shape)).not.toContain('cancelledById')
-      expect(Object.keys(tool.inputSchema.shape)).not.toContain('paidAt')
+      expect('paidAt' in tool.inputSchema.shape).toBe(tool.name === 'record_receipt')
       expect(tool.kind).toBe(tool.annotations?.readOnlyHint ? 'read' : 'write')
     }
     expect(

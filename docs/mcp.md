@@ -599,7 +599,7 @@ payments are disabled. Every mutation requires the dashboard assistant's normal 
 | `stop_meal`                     | `studentId` or `teacherId`, `service`, `effectiveFrom`; stops today or later                                                                                                                                                                |
 | `record_meal_opening`           | `studentId` or `teacherId`, `service`, `paidThrough`, required `reason`; replaces historical opening coverage, creates no receipt                                                                                                           |
 | `toggle_meal_absence`           | `studentId` or `teacherId`, `service`, `day`, `absent`; marks or removes an absence on a scheduled open day                                                                                                                                 |
-| `record_receipt`                | `familyId`, stable UUID `idempotencyKey`, `method`, optional `reference`, `tuition`, `meals`, optional `childcare`; returns receipt `id`                                                                                                    |
+| `record_receipt`                | `familyId`, stable UUID `idempotencyKey`, `method`, optional `reference`, optional past `paidAt`, `tuition`, `meals`, optional `childcare`; returns receipt `id`                                                                            |
 | `cancel_receipt`                | `receiptId`, required `reason`; cancels all its meal and tuition lines, retaining its number                                                                                                                                                |
 
 The four account tools above take exactly one owner, `studentId` or `teacherId`; both or neither
@@ -618,7 +618,10 @@ Cashier methods are `CASH`, `MOBILE_MONEY`, `TRANSFER` and `CHECK`. Set `tuition
 a positive tuition portion also requires `payments_enabled`.
 
 **Meal income belongs in `record_receipt`, never `preview_record_payment`/`commit_record_payment`.**
-The receipt applies today's price and issue date; there is no historical date or price override.
+The receipt applies today's date and price. For money paid earlier, `paidAt` (`YYYY-MM-DD`) dates every
+line and applies that day's meal price; a later day than today returns `futureDay`. The receipt still
+takes the next number and counts in `get_cash_day` on its entry day. There is no price override.
+Check first that no receipt or opening already counts the payment.
 For a paper-ledger takeover, first verify subscriptions and published closures, then use
 `record_meal_opening` with the source payment reference/date/amount in its reason. This preserves
 coverage without creating historical cash revenue or inventing a numbered receipt. A second

@@ -2311,7 +2311,7 @@ the cashier staff list (`staffMealDue()` in `src/domain/teacher.ts`). `change_me
 
 `record_receipt` preserves the cashier's idempotency key and `expectedPaidThrough` contract.
 Its meal amounts create meal payments, never tuition payments through `record_payment`.
-It has no historical date or unit-price override: issuance and valuation are today's.
+It takes an optional past `paidAt` day (**Backdated receipt** below) and has no unit-price override.
 A historical takeover uses `record_meal_opening` with a source reference in the required reason,
 after verifying segments and published closures; it records days of coverage, not historical
 cash revenue or a historical numbered receipt. Recording it again replaces the existing opening.
@@ -2413,11 +2413,17 @@ balance. Each billed childcare month still open adds a line (see [Childcare](#ch
 - **Stale state.** Each meal line carries the « paid through » the cashier saw. Re-read under lock, a
   different value means another payment went through in between: `staleState`, nothing written, the
   page refreshes its amounts.
-- **Price of the day.** A meal line buys whole days at the price in effect **today in the school's
-  time zone**, recorded on the `MealPayment` (`unitPrice`, `daysAdded`, `paidThroughAtReceipt`,
+- **Price of the day.** A meal line buys whole days at the price in effect **on the day of payment**
+  (today in the school's time zone, or `paidAt`), recorded on the `MealPayment` (`unitPrice`, `daysAdded`, `paidThroughAtReceipt`,
   `creditAtReceipt`); the remainder is carried to the account's next payment. It refuses a child
   outside the family (`notInFamily`), an account without served days (`notSubscribed`) and a service
   without a price (`noPrice`).
+- **Backdated receipt.** `record_receipt` (assistant and MCP) accepts `paidAt`, a past day shared by
+  every line of the receipt, tuition and childcare included; a day after today is refused
+  (`futureDay`). Meals use that day's price, `noPrice` before the first one. The receipt shows that
+  day without a time and the collection chart counts it there, but it stays an entry of today: next
+  number, replayed last in the ledger, day's takings of the entry day. `paidAt` joins the request
+  hash only when given. The cashier screen always dates receipts now, and its action drops a `paidAt`.
 - **Tuition** splits through `distributePayment()` exactly like a manual payment
   (`overpayment`, `noPayableEnrollments`), into `Payment` rows that carry `receiptId`; it needs
   `payments_enabled` (`paymentsDisabled`).

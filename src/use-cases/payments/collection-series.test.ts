@@ -16,6 +16,7 @@ vi.mock('@/lib/school-regional-settings', () => ({
 
 // Import dynamique obligatoire : `vi.mock` est hoisté, sa factory est lazy.
 const { getCollectionSeries } = await import('./collection-series')
+const { getSchoolRegionalSettings } = await import('@/lib/school-regional-settings')
 
 const reference = new Date('2026-11-03T10:00:00.000Z')
 
@@ -104,5 +105,24 @@ describe('getCollectionSeries', () => {
     )
     expect(series.at(-1)).toEqual({ key: '2026-11-03', amount: 0, count: 0 })
     expect(series.at(-2)).toEqual({ key: '2026-11-02', amount: 115, count: 3 })
+  })
+
+  it('keeps a backdated receipt on its day west of UTC', async () => {
+    vi.mocked(getSchoolRegionalSettings).mockResolvedValueOnce({
+      currency: 'EUR',
+      timeZone: 'America/Martinique',
+    } as Awaited<ReturnType<typeof getSchoolRegionalSettings>>)
+    dbMock.mealPayment.findMany.mockResolvedValue([
+      { amount: 15, receipt: { paidAt: new Date('2026-11-01T00:00:00.000Z') } },
+    ])
+
+    const series = await getCollectionSeries(
+      'school-1',
+      null,
+      { granularity: 'day', range: '7d' },
+      reference
+    )
+
+    expect(series.find((point) => point.key === '2026-11-01')?.amount).toBe(15)
   })
 })

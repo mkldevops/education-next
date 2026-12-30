@@ -56,7 +56,9 @@ function isUniqueViolation(error: unknown) {
  * des ids. Un mois annulé entre-temps vaut `staleState`, comme un mois déjà soldé. Le
  * « payé jusqu'au » vu par la caisse doit être celui relu sous verrou, sinon `staleState` :
  * un autre encaissement est passé entre l'aperçu et la validation. Le tarif appliqué est
- * celui du jour de l'encaissement, dans le fuseau de l'école.
+ * celui du jour du versement : aujourd'hui dans le fuseau de l'école, ou `paidAt` pour un
+ * versement passé (`futureDay` au-delà d'aujourd'hui). Un reçu antidaté garde sa place d'écriture :
+ * numéro suivant, grand livre rejoué à sa suite, caisse du jour de la saisie.
  */
 export async function recordReceipt(
   input: Input,
@@ -80,6 +82,10 @@ export async function recordReceipt(
   if (!amounts.every((n) => fitsCurrencyPrecision(n, currency))) {
     return 'validationError' as const
   }
+  const now = new Date()
+  const today = schoolToday(timeZone, now)
+  const paidDay = parsed.data.paidAt ?? today
+  if (paidDay > today) return 'futureDay' as const
 
   const requestHash = createHash('sha256')
     .update(canonicalReceiptRequest({ ...parsed.data, reference }))
@@ -119,8 +125,8 @@ export async function recordReceipt(
     if (outside) throw new Rollback('notInFamily')
   }
 
-  const paidAt = new Date()
-  const today = schoolToday(timeZone, paidAt)
+  // Un jour sans heure se stocke à minuit UTC, comme une saisie d'écolage.
+  const paidAt = paidDay === today ? now : new Date(`${paidDay}T00:00:00.000Z`)
 
   try {
     return await receiptGw.transaction(async (tx) => {
@@ -137,7 +143,11 @@ export async function recordReceipt(
       if (outside) throw new Rollback('notInFamily')
 
       const accounts = await accountGw.lockAccounts(tx, schoolId, meals)
-      const summaries = await loadMealAccountSummaries(tx, { schoolId, accounts, today }, accountGw)
+      const summaries = await loadMealAccountSummaries(
+        tx,
+        { schoolId, accounts, today: paidDay },
+        accountGw
+      )
       const mealLines = meals.map((line) => {
         const account = accounts.find(
           (row) => row.studentId === line.studentId && row.service === line.service

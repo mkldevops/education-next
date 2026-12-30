@@ -18,10 +18,16 @@ import { sendReceiptEmail } from './receipt-email'
 type RecordReceiptInput = z.input<typeof recordReceiptSchema>
 
 export async function recordReceiptAction(
-  data: Omit<RecordReceiptInput, 'schoolId' | 'recordedById'>
+  data: Omit<RecordReceiptInput, 'schoolId' | 'recordedById' | 'paidAt'>
 ) {
   const { schoolId, userId } = await requireSchoolCashier()
-  const result = await recordReceipt({ ...data, schoolId, recordedById: userId })
+  // La caisse encaisse aujourd'hui : un `paidAt` glissé dans la requête est ignoré.
+  const result = await recordReceipt({
+    ...data,
+    paidAt: undefined,
+    schoolId,
+    recordedById: userId,
+  })
   if (typeof result === 'string') return result
   revalidatePath('/dashboard/cashier')
   revalidatePath(`/dashboard/families/${data.familyId}`)

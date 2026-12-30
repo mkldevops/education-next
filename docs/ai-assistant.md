@@ -105,8 +105,8 @@ Canteen and snack tools share this approval boundary. `get_meal_settings`,
 settings, prices, subscriptions, openings, absences and cashier receipts are writes requiring
 approval. Meal income uses `record_receipt`, with a stable idempotency key and the coverage
 last read from `get_student_meals`; it must never be entered as tuition with `record_payment`.
-Historical coverage uses `record_meal_opening` with its source in the reason. Receipts use
-today's date and price and cannot reproduce a historical cash payment.
+Historical coverage uses `record_meal_opening` with its source in the reason. A receipt uses
+today's date and price, or those of a past `paidAt` day when the money was paid earlier.
 
 ## Choosing the model
 

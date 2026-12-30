@@ -36,6 +36,15 @@ describe('receipt', () => {
     )
   })
 
+  it('keeps the hash without a payment day and changes it with one', () => {
+    expect(canonicalReceiptRequest({ ...request, paidAt: undefined })).toBe(
+      canonicalReceiptRequest(request)
+    )
+    expect(canonicalReceiptRequest({ ...request, paidAt: '2026-09-11' })).not.toBe(
+      canonicalReceiptRequest(request)
+    )
+  })
+
   it('changes the canonical form with the content', () => {
     expect(canonicalReceiptRequest({ ...request, method: 'CHECK' })).not.toBe(
       canonicalReceiptRequest(request)
