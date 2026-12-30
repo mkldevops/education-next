@@ -26,6 +26,8 @@ export const recordReceiptSchema = z
     familyId: z.uuid(),
     method: cashierPaymentMethodSchema,
     reference: z.string().trim().max(250).optional(),
+    /** Jour du versement s'il est passé ; absent, le reçu est daté de maintenant. */
+    paidAt: z.iso.date().optional(),
     tuition: z.number().min(0),
     /** Écolage porté sur une seule inscription au lieu d'être réparti sur la famille. */
     tuitionEnrollmentId: z.uuid().optional(),

@@ -11,7 +11,9 @@ import { paymentScope } from './payment-stats'
 
 const DAY_MS = 86_400_000
 
+/** Jour local d'un reçu ; minuit UTC pile porte déjà un jour sans heure (reçu antidaté). */
 function localDay(instant: Date, timeZone: string): Date {
+  if (instant.getTime() % DAY_MS === 0) return instant
   return new Date(`${schoolToday(timeZone, instant)}T00:00:00.000Z`)
 }
 

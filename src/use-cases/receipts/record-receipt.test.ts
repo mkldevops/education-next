@@ -372,6 +372,82 @@ describe('recordReceipt', () => {
     })
   })
 
+  describe('backdated receipt', () => {
+    const prices = [
+      { service: 'CANTEEN', amount: 250, effectiveFrom: '2026-09-07' },
+      { service: 'CANTEEN', amount: 500, effectiveFrom: '2026-09-12' },
+    ]
+    const paidAt = '2026-09-10'
+    const storedAt = new Date('2026-09-10T00:00:00.000Z')
+
+    it('applies the price of the payment day and dates every line on it', async () => {
+      const { receiptGw, accountGw, run } = setup()
+      accountGw.listPrices.mockResolvedValue(prices)
+      readLockedFamilyBalances.mockResolvedValue([
+        { enrollmentId: 'enrollment-1', remainingBalance: 300, totalAmount: 300, discount: 0 },
+      ])
+
+      expect(await run({ paidAt, tuition: 200 })).toEqual({ id: 'receipt-1' })
+      expect(receiptGw.create).toHaveBeenCalledWith(
+        tx,
+        schoolId,
+        expect.objectContaining({ number: 7, paidAt: storedAt })
+      )
+      expect(receiptGw.createMealPayments).toHaveBeenCalledWith(tx, schoolId, 'receipt-1', [
+        expect.objectContaining({ unitPrice: 250, daysAdded: 4 }),
+      ])
+      expect(createForFamily).toHaveBeenCalledWith(tx, schoolId, [
+        expect.objectContaining({ amount: 200, paidAt: storedAt }),
+      ])
+    })
+
+    it.each([undefined, '2026-09-14'])('keeps the time and price of today for %s', async (day) => {
+      const { receiptGw, accountGw, run } = setup()
+      accountGw.listPrices.mockResolvedValue(prices)
+
+      await run({ paidAt: day })
+
+      expect(receiptGw.create.mock.calls[0]?.[2].paidAt).toEqual(new Date())
+      expect(receiptGw.createMealPayments.mock.calls[0]?.[3][0].unitPrice).toBe(500)
+    })
+
+    it('refuses a day after today', async () => {
+      const { receiptGw, run } = setup()
+
+      expect(await run({ paidAt: '2026-09-15' })).toBe('futureDay')
+      expect(receiptGw.transaction).not.toHaveBeenCalled()
+    })
+
+    it('refuses a day before the first price', async () => {
+      const { receiptGw, accountGw, run } = setup()
+      accountGw.listPrices.mockResolvedValue(prices)
+
+      expect(await run({ paidAt: '2026-09-04' })).toBe('noPrice')
+      expect(receiptGw.create).not.toHaveBeenCalled()
+    })
+
+    it('still refuses a coverage that moved', async () => {
+      const { accountGw, run } = setup()
+      accountGw.listLedgers.mockResolvedValue({
+        adjustments: [],
+        payments: [{ accountId: 'account-1', amount: 500, unitPrice: 500 }],
+      })
+
+      expect(await run({ paidAt })).toBe('staleState')
+    })
+
+    it('replays the same day and refuses another one under the same key', async () => {
+      const { receiptGw, run } = setup()
+      await run({ paidAt })
+      const requestHash = receiptGw.create.mock.calls[0]?.[2].requestHash
+      receiptGw.findByIdempotencyKey.mockResolvedValue({ id: 'receipt-1', requestHash })
+
+      expect(await run({ paidAt })).toEqual({ id: 'receipt-1' })
+      expect(await run({ paidAt: '2026-09-11' })).toBe('idempotencyConflict')
+      expect(receiptGw.create).toHaveBeenCalledOnce()
+    })
+  })
+
   it('refuses tuition when online and manual payments are off', async () => {
     const { run } = setup({ payments_enabled: 'false' })
 
